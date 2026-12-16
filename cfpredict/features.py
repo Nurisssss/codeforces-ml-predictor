@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
-from .text import max_constraint_log10, parse_statement
+from .text import count_formulas, max_constraint_log10, normalize_user_text, parse_statement
 
 FRAME_COLUMNS = ["body", "title", "index", "time_limit_s", "memory_mb", "interactive", "n_formulas"]
 
@@ -43,6 +43,22 @@ def to_frame(texts: Iterable[str], indexes: Iterable[str | None] | None = None) 
             "n_formulas": raw.count("$$$") // 2,
         })
     return pd.DataFrame(rows, columns=FRAME_COLUMNS)
+
+
+def from_fields(*, legend: str, input_spec: str, output_spec: str, note: str = "",
+                title: str = "", index: str | None = None, time_limit_s: float | None = None,
+                memory_mb: float | None = None, interactive: bool = False) -> pd.DataFrame:
+    """Model input for a problem typed into the structured form (one row)."""
+    parts = [legend, input_spec, output_spec, note]
+    return pd.DataFrame([{
+        "body": " ".join(normalize_user_text(p) for p in parts if p and p.strip()),
+        "title": title.strip(),
+        "index": (index or "").upper(),
+        "time_limit_s": math.nan if time_limit_s is None else float(time_limit_s),
+        "memory_mb": math.nan if memory_mb is None else float(memory_mb),
+        "interactive": bool(interactive),
+        "n_formulas": sum(count_formulas(p or "") for p in parts),
+    }], columns=FRAME_COLUMNS)
 
 
 def letter_position(index: str) -> float:

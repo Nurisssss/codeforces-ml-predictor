@@ -95,6 +95,29 @@ def parse_statement(raw: str) -> Statement:
     return st
 
 
+_USER_MATH = [
+    (re.compile(r"\$+"), " "),                                       # $n$, $$$n$$$
+    (re.compile(r"(\d+)\s*[eE]\s*(\d+)\b"), r"\1 \\cdot 10^{\2}"),   # 2e5
+    (re.compile(r"(\d+)\s*[*·⋅×]\s*10\s*\^"), r"\1 \\cdot 10^"),      # 2*10^5, 2·10^5
+    (re.compile(r"10\s*\*\*\s*(\d+)"), r"10^{\1}"),                   # 10**5
+    (re.compile("≤|<="), r" \\le "),
+    (re.compile("≥|>="), r" \\ge "),
+]
+
+
+def normalize_user_text(text: str) -> str:
+    """Bring hand-typed math to the form of scraped statements, so the model sees the
+    same tokens: "2e5", "2*10^5" and "2·10^5" all become "2 \\cdot 10^{5}"."""
+    for pattern, repl in _USER_MATH:
+        text = pattern.sub(repl, text)
+    return normalize(text)
+
+
+def count_formulas(text: str) -> int:
+    """Formulas written as $...$ (or Codeforces' $$$...$$$)."""
+    return text.count("$$$") // 2 if "$$$" in text else text.count("$") // 2
+
+
 def max_constraint_log10(text: str) -> float:
     """log10 of the largest ``a * 10^b`` bound in the text (e.g. 2*10^5 -> 5.30), 0 if none."""
     best = 0.0

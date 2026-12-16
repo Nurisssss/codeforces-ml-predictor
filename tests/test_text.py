@@ -53,3 +53,13 @@ def test_max_constraint():
     assert max_constraint_log10(r"1 \le n \le 2 \cdot 10^5") == math.log10(2) + 5
     assert max_constraint_log10("a_i <= 10^{18}") == 18
     assert max_constraint_log10("no bounds here") == 0
+
+
+def test_user_math_is_normalized_like_scraped_statements():
+    from cfpredict.text import count_formulas, normalize_user_text
+
+    for typed in ["1 ≤ n ≤ 2e5", "n <= 2*10^5", "n ≤ 2·10^5", "$1 \\le n \\le 2 \\cdot 10^5$"]:
+        assert round(max_constraint_log10(normalize_user_text(typed)), 2) == 5.3, typed
+    assert "$" not in normalize_user_text("$n$ and $$$m$$$")
+    assert count_formulas("$n$ and $m$") == 2
+    assert count_formulas("$$$n$$$ and $$$m$$$") == 2

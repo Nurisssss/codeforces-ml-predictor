@@ -14,12 +14,15 @@ import joblib
 import numpy as np
 
 from .config import MAX_RATING, MIN_RATING, MODEL_PATH
-from .features import letter_position, to_frame
+from .features import MetaFeatures, from_fields, letter_position, to_frame
+from .interval import apply_interval
 
 
 @dataclass(frozen=True)
 class Prediction:
     rating: int          # rounded to a multiple of 100, like real Codeforces ratings
+    low: int             # 80% range: the true rating is in [low, high] for ~4 of 5 problems
+    high: int
     raw: float           # the unrounded model output
     model: str           # which model produced it
     used_letter: bool    # whether the problem letter was known and used
@@ -56,7 +59,15 @@ class Predictor:
 
     def predict_many(self, statements: list[str], indexes: list[str | None] | None = None
                      ) -> list[Prediction]:
-        frame = to_frame(statements, indexes)
+        return self._predict_frame(to_frame(statements, indexes))
+
+    def predict_fields(self, **fields) -> tuple[Prediction, dict[str, float]]:
+        """Rate a problem from the structured form; also returns the features the model
+        saw, so the website can show them."""
+        frame = from_fields(**fields)
+        return self._predict_frame(frame)[0], signals(frame)
+
+    def _predict_frame(self, frame) -> list[Prediction]:
         has_letter = frame["index"].map(lambda s: not np.isnan(letter_position(s))).to_numpy()
         results: list[Prediction | None] = [None] * len(frame)
         for kind, mask in (("with_letter", has_letter), ("text_only", ~has_letter)):
@@ -66,14 +77,24 @@ class Predictor:
             raw = entry["estimator"].predict(frame[mask])
             for pos, value in zip(np.flatnonzero(mask), raw, strict=True):
                 value = float(np.clip(value, MIN_RATING, MAX_RATING))
+                low, high = apply_interval(entry.get("interval"), value, entry["test_mae"])
                 results[pos] = Prediction(
-                    rating=int(round(value, -2)), raw=round(value, 1), model=entry["name"],
+                    rating=int(round(value, -2)), low=low, high=high,
+                    raw=round(value, 1), model=entry["name"],
                     used_letter=kind == "with_letter", expected_error=entry["test_mae"],
                 )
         return results  # type: ignore[return-value]
 
     def predict(self, statement: str, index: str | None = None) -> Prediction:
         return self.predict_many([statement], [index])[0]
+
+
+def signals(frame) -> dict[str, float]:
+    """The hand-made features of the first row, by name (NaN -> None for JSON)."""
+    meta = MetaFeatures(use_index=True)
+    values = meta.transform(frame)[0]
+    return {name: (None if np.isnan(v) else round(float(v), 3))
+            for name, v in zip(meta.get_feature_names_out(), values, strict=True)}
 
 
 def main() -> None:
@@ -83,7 +104,8 @@ def main() -> None:
     args = parser.parse_args()
     p = Predictor.load().predict(args.file.read_text(encoding="utf-8"), args.index)
     letter = "with" if p.used_letter else "without"
-    print(f"Predicted rating: {p.rating}  (±{p.expected_error:.0f} on average, "
+    print(f"Predicted rating: {p.rating}  (likely {p.low}-{p.high}; "
+          f"±{p.expected_error:.0f} on average, "
           f"{letter} the problem letter, model {p.model})")
 
 

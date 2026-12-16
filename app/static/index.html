@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How hard is your problem? · Codeforces Difficulty Predictor</title>
+  <meta name="description" content="Paste a competitive programming problem and get its predicted Codeforces rating.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='14' width='6' height='15' rx='1.5' fill='%23ffc94d'/><rect x='13' y='4' width='6' height='25' rx='1.5' fill='%234c7dff'/><rect x='23' y='10' width='6' height='19' rx='1.5' fill='%23ff4d5e'/></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+
+  <header class="hero">
+    <span class="eyebrow"><span class="dot"></span> Codeforces difficulty predictor</span>
+    <h1>How hard is <span class="rainbow">your problem?</span></h1>
+    <p class="lede">Describe a problem the way it appears on Codeforces. A model trained on
+      1,959 rated problems estimates its rating and an honest range around it.</p>
+  </header>
+
+  <main class="layout">
+    <form id="form" class="card form" novalidate>
+      <section class="group">
+        <h2 class="group-title"><span class="num">1</span> Problem</h2>
+        <div class="row">
+          <label class="field grow">
+            <span class="label">Title <em>optional</em></span>
+            <input name="title" maxlength="120" placeholder="Balanced Segments" autocomplete="off">
+          </label>
+        </div>
+        <fieldset class="field">
+          <legend class="label">Letter in the contest <em>the strongest hint, if you know it</em></legend>
+          <div class="chips" id="letters" role="radiogroup"></div>
+        </fieldset>
+      </section>
+
+      <section class="group">
+        <h2 class="group-title"><span class="num">2</span> Limits</h2>
+        <div class="row limits">
+          <label class="field">
+            <span class="label">Time limit</span>
+            <span class="unit-input"><input name="time_limit_s" type="number" min="0.25" max="15" step="0.25" value="2" required><span class="unit">seconds</span></span>
+          </label>
+          <label class="field">
+            <span class="label">Memory limit</span>
+            <span class="unit-input"><input name="memory_mb" type="number" min="16" max="2048" step="1" value="256" required><span class="unit">MB</span></span>
+          </label>
+          <label class="field toggle-field">
+            <span class="label">Interactive</span>
+            <span class="toggle"><input name="interactive" type="checkbox"><span class="track"><span class="thumb"></span></span><span class="toggle-text">No</span></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2 class="group-title"><span class="num">3</span> Statement</h2>
+        <label class="field">
+          <span class="label">Legend <span class="counter" data-for="legend"></span></span>
+          <textarea name="legend" rows="6" minlength="30" required placeholder="You are given an array a of n integers. A segment is called balanced if..."></textarea>
+        </label>
+        <label class="field">
+          <span class="label">Input format <span class="counter" data-for="input_spec"></span></span>
+          <textarea name="input_spec" rows="4" minlength="10" required placeholder="The first line contains n (1 ≤ n ≤ 2·10^5)..."></textarea>
+          <span class="hint">Write constraints any way you like: <code>1 ≤ n ≤ 2·10^5</code>, <code>n ≤ 2e5</code> or <code>$1 \le n \le 2 \cdot 10^5$</code>.</span>
+        </label>
+        <label class="field">
+          <span class="label">Output format</span>
+          <textarea name="output_spec" rows="3" minlength="5" required placeholder="Print one integer: the answer modulo 998244353."></textarea>
+        </label>
+        <details class="field more">
+          <summary>Notes <em>optional</em></summary>
+          <textarea name="note" rows="3" placeholder="Explanation of the examples..."></textarea>
+        </details>
+      </section>
+
+      <div class="actions">
+        <button type="button" id="example" class="btn ghost">Load an example</button>
+        <button type="submit" id="submit" class="btn primary">
+          <span class="btn-label">Predict rating</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </div>
+      <p class="kbd-hint">or press <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
+    </form>
+
+    <aside class="card result" id="result" aria-live="polite">
+      <div class="state empty" id="state-empty">
+        <div class="empty-art" aria-hidden="true">
+          <span style="--h:28%;--c:var(--newbie)"></span><span style="--h:42%;--c:var(--pupil)"></span>
+          <span style="--h:55%;--c:var(--specialist)"></span><span style="--h:68%;--c:var(--expert)"></span>
+          <span style="--h:78%;--c:var(--cm)"></span><span style="--h:88%;--c:var(--master)"></span>
+          <span style="--h:100%;--c:var(--gm)"></span>
+        </div>
+        <h2>Your rating appears here</h2>
+        <p>Fill in the problem and press <b>Predict rating</b>, or load an example to see how it works.</p>
+      </div>
+
+      <div class="state shown" id="state-result" hidden>
+        <span class="tier" id="tier">Expert</span>
+        <div class="rating" id="rating">1700</div>
+        <p class="range-text">Likely between <b id="low">1400</b> and <b id="high">1900</b></p>
+        <p class="range-sub" id="range-sub">80% range · held-out coverage 87%</p>
+
+        <div class="scale" aria-hidden="true">
+          <div class="bands" id="bands"></div>
+          <div class="span" id="span"></div>
+          <div class="marker" id="marker"><span></span></div>
+        </div>
+        <div class="ticks" id="ticks" aria-hidden="true"></div>
+
+        <h3 class="signals-title">What the model noticed</h3>
+        <ul class="signals" id="signals"></ul>
+
+        <p class="model-line" id="model-line"></p>
+      </div>
+
+      <div class="state error" id="state-error" hidden>
+        <h2>Something went wrong</h2>
+        <p id="error-text"></p>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <span>Built with scikit-learn &amp; FastAPI</span>
+    <span class="sep">·</span>
+    <a href="/docs">API docs</a>
+    <span class="sep">·</span>
+    <a href="https://github.com/Nurisssss/codeforces-ml-predictor">Source on GitHub</a>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

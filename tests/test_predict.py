@@ -28,3 +28,22 @@ def test_batch_keeps_order(predictor, sample_statement):
 def test_missing_model_file(tmp_path):
     with pytest.raises(FileNotFoundError):
         Predictor.load(tmp_path / "nope.joblib")
+
+
+def test_range_contains_rating(predictor, sample_statement):
+    p = predictor.predict(sample_statement)
+    assert p.low <= p.rating <= p.high
+    assert p.low % 100 == 0 and p.high % 100 == 0
+
+
+def test_text_only_bundle_without_interval_falls_back_to_mae(predictor):
+    p = predictor.predict("You are given an array of n integers. Find the maximum sum. " * 3)
+    assert p.low <= p.rating <= p.high   # this test bundle's text-only model has no interval
+
+
+def test_predict_fields_returns_signals(predictor, form_payload):
+    p, signals = predictor.predict_fields(**form_payload)
+    assert p.used_letter
+    assert signals["letter_position"] == 3
+    assert signals["has_modulo"] == 1
+    assert round(signals["max_constraint_log10"], 2) == 5.3

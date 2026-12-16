@@ -9,14 +9,18 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from cfpredict import __version__
 from cfpredict.predict import Predictor
 
 log = logging.getLogger("app")
+STATIC_DIR = Path(__file__).parent / "static"
 
 MAX_STATEMENT_CHARS = 50_000
 MAX_BATCH = 50
@@ -37,10 +41,33 @@ class PredictRequest(BaseModel):
 
 class PredictResponse(BaseModel):
     rating: int = Field(description="Predicted rating, rounded to a multiple of 100.")
+    low: int = Field(description="Lower end of the 80% range.")
+    high: int = Field(description="Upper end of the 80% range.")
     raw: float = Field(description="Unrounded model output.")
     model: str
     used_letter: bool
     expected_error: float = Field(description="Mean absolute error on held-out contests.")
+
+
+class FormRequest(BaseModel):
+    """A problem typed into the website form, field by field."""
+
+    title: str = Field(default="", max_length=120)
+    index: str | None = Field(default=None, pattern=INDEX_PATTERN)
+    time_limit_s: float = Field(ge=0.25, le=15, description="Time limit in seconds.")
+    memory_mb: int = Field(ge=16, le=2048, description="Memory limit in megabytes.")
+    legend: str = Field(min_length=30, max_length=20_000, description="The story / task.")
+    input_spec: str = Field(min_length=10, max_length=10_000,
+                            description="Input format with constraints, e.g. 1 ≤ n ≤ 2·10^5.")
+    output_spec: str = Field(min_length=5, max_length=10_000)
+    note: str = Field(default="", max_length=10_000)
+    interactive: bool = False
+
+
+class FormResponse(PredictResponse):
+    coverage: float = Field(description="Share of held-out problems whose rating fell "
+                                        "inside their range.")
+    signals: dict[str, float | None] = Field(description="Features the model extracted.")
 
 
 class BatchRequest(BaseModel):
@@ -88,6 +115,14 @@ def _predictor(request: Request) -> Predictor:
     return predictor
 
 
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
 @app.get("/health")
 def health(request: Request) -> dict:
     return {"status": "ok", "model_loaded": request.app.state.predictor is not None,
@@ -103,6 +138,16 @@ def model_info(request: Request) -> dict:
 def predict(body: PredictRequest, request: Request) -> PredictResponse:
     p = _predictor(request).predict(body.statement, body.index)
     return PredictResponse(**p.__dict__)
+
+
+@app.post("/predict/form", response_model=FormResponse)
+def predict_form(body: FormRequest, request: Request) -> FormResponse:
+    predictor = _predictor(request)
+    p, signals = predictor.predict_fields(**body.model_dump())
+    kind = "with_letter" if p.used_letter else "text_only"
+    interval = predictor.bundle["models"][kind].get("interval") or {}
+    return FormResponse(**p.__dict__, signals=signals,
+                        coverage=interval.get("test_coverage", interval.get("coverage", 0.8)))
 
 
 @app.post("/predict/batch", response_model=BatchResponse)

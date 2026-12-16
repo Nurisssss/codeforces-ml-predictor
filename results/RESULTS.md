@@ -5,13 +5,13 @@ MAE and RMSE are in rating points; `within_200` is the share of predictions, rou
 
 | model | uses_letter | cv_mae | test_mae | test_rmse | test_within_200 |
 |---|---|---|---|---|---|
-| text_svd_meta_gbm+letter | yes | 302 Â± 24 | 299 | 407 | 55% |
-| meta_gbm+letter | yes | 317 Â± 16 | 320 | 452 | 53% |
-| text_meta_ridge+letter | yes | 325 Â± 23 | 330 | 443 | 50% |
-| letter_only | yes | 362 Â± 39 | 346 | 469 | 49% |
-| text_svd_meta_gbm | no | 398 Â± 9 | 434 | 580 | 43% |
-| meta_gbm | no | 428 Â± 13 | 456 | 606 | 40% |
-| text_meta_ridge | no | 433 Â± 12 | 455 | 569 | 31% |
-| tfidf_rf | no | 504 Â± 10 | 483 | 599 | 32% |
-| tfidf_ridge | no | 542 Â± 10 | 554 | 667 | 24% |
-| median_baseline | no | 689 Â± 17 | 705 | 825 | 18% |
+| text_svd_meta_gbm+letter | yes | 305 ± 27 | 307 | 420 | 53% |
+| meta_gbm+letter | yes | 317 ± 16 | 320 | 452 | 53% |
+| text_meta_ridge+letter | yes | 325 ± 23 | 330 | 442 | 50% |
+| letter_only | yes | 362 ± 39 | 346 | 469 | 49% |
+| text_svd_meta_gbm | no | 397 ± 10 | 431 | 577 | 43% |
+| meta_gbm | no | 428 ± 13 | 456 | 606 | 40% |
+| text_meta_ridge | no | 433 ± 12 | 455 | 568 | 31% |
+| tfidf_rf | no | 504 ± 10 | 484 | 600 | 33% |
+| tfidf_ridge | no | 542 ± 10 | 553 | 667 | 24% |
+| median_baseline | no | 689 ± 17 | 705 | 825 | 18% |

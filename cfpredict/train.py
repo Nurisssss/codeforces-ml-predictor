@@ -20,6 +20,7 @@ from . import __version__
 from .config import ARTIFACTS_DIR, MAX_RATING, MIN_RATING, MODEL_PATH, N_FOLDS, RESULTS_DIR
 from .data import load_dataset, train_test_split_grouped
 from .features import to_frame
+from .interval import empirical_coverage, fit_interval, out_of_fold_predictions
 from .models import MODELS
 
 
@@ -83,7 +84,7 @@ def run(model_names: list[str], save: bool = True) -> pd.DataFrame:
     else:
         print("\npartial run: results/ not updated (run without --models to refresh it)")
     if save:
-        _save_best(results, df)
+        _save_best(results, df, train_df, test_df)
     return results
 
 
@@ -108,9 +109,13 @@ def _write_results(results: pd.DataFrame, n_train: int, n_test: int) -> None:
     print(f"\nwrote {RESULTS_DIR / 'RESULTS.md'}")
 
 
-def _save_best(results: pd.DataFrame, df: pd.DataFrame) -> None:
-    """Refit the best model of each kind on ALL data and save them together."""
-    X, y, _ = build_xy(df)
+def _save_best(results: pd.DataFrame, df: pd.DataFrame,
+               train_df: pd.DataFrame, test_df: pd.DataFrame) -> None:
+    """Refit the best model of each kind on ALL data and save them together, with the
+    prediction range calibrated on out-of-fold errors."""
+    X, y, groups = build_xy(df)
+    X_train, y_train, g_train = build_xy(train_df)
+    X_test, y_test, _ = build_xy(test_df)
     real = results[results["model"] != "median_baseline"]
     bundle = {"version": __version__, "trained_at": dt.datetime.now(dt.UTC).isoformat(),
               "n_train": len(df), "models": {}}
@@ -119,13 +124,24 @@ def _save_best(results: pd.DataFrame, df: pd.DataFrame) -> None:
         if candidates.empty:
             continue
         best = candidates.iloc[0]
-        model = clone(MODELS[best["model"]][0]()).fit(X, y)
+        factory = MODELS[best["model"]][0]
+
+        # 1) check the range honestly: calibrate on train, measure on the held-out contests
+        check = fit_interval(out_of_fold_predictions(factory, X_train, y_train, g_train), y_train)
+        test_pred = clip_rating(factory().fit(X_train, y_train).predict(X_test))
+        test_coverage = empirical_coverage(check, test_pred, y_test)
+        # 2) the range that is shipped is calibrated on all data
+        interval = fit_interval(out_of_fold_predictions(factory, X, y, groups), y)
+        interval["test_coverage"] = round(test_coverage, 3)
+
         bundle["models"][kind] = {
-            "name": best["model"], "estimator": model,
+            "name": best["model"], "estimator": clone(factory()).fit(X, y),
             "cv_mae": round(float(best["cv_mae"]), 1),
             "test_mae": round(float(best["test_mae"]), 1),
+            "interval": interval,
         }
-        print(f"saved {kind}: {best['model']} (test MAE {best['test_mae']:.0f})")
+        print(f"saved {kind}: {best['model']} (test MAE {best['test_mae']:.0f}, "
+              f"80% range covers {test_coverage:.0%} of held-out problems)")
     ARTIFACTS_DIR.mkdir(exist_ok=True)
     joblib.dump(bundle, MODEL_PATH)
     print(f"model bundle -> {MODEL_PATH}")
