@@ -53,13 +53,15 @@ def train_test_split_grouped(df: pd.DataFrame, test_size=TEST_SIZE, seed=RANDOM_
 def describe(df: pd.DataFrame) -> str:
     """A short human-readable summary of the dataset."""
     letters = df["index"].str[0]
+    contests = df["contestId"]
+    median_mae = np.abs(df["rating"] - df["rating"].median()).mean()
     lines = [
         f"problems:            {len(df)}",
-        f"contests:            {df['contestId'].nunique()} ({df['contestId'].min()}..{df['contestId'].max()})",
+        f"contests:            {contests.nunique()} ({contests.min()}..{contests.max()})",
         f"rating mean / std:   {df['rating'].mean():.0f} / {df['rating'].std():.0f}",
         f"duplicate statements: {int(df['body'].duplicated().sum())}",
         f"interactive:         {int(df['interactive'].sum())}",
-        f"MAE of always predicting the median: {np.abs(df['rating'] - df['rating'].median()).mean():.0f}",
+        f"MAE of always predicting the median: {median_mae:.0f}",
         "mean rating by problem letter:",
     ]
     for letter, rating in df.groupby(letters)["rating"].mean().items():

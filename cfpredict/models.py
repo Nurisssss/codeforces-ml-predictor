@@ -91,7 +91,8 @@ def text_svd_meta_gbm(use_index: bool) -> Pipeline:
     (TF-IDF compressed with truncated SVD)."""
     return Pipeline([
         ("features", ColumnTransformer([
-            ("topics", make_pipeline(_tfidf(), TruncatedSVD(100, random_state=RANDOM_STATE)), "body"),
+            ("topics", make_pipeline(_tfidf(), TruncatedSVD(100, random_state=RANDOM_STATE)),
+             "body"),
             ("meta", MetaFeatures(use_index=use_index), FRAME_COLUMNS),
         ])),
         ("gbm", HistGradientBoostingRegressor(

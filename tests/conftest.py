@@ -1,0 +1,39 @@
+"""Shared fixtures. The API tests use a small model trained in a few seconds on a slice
+of the real dataset, so the suite does not depend on a pre-trained artifact."""
+
+from __future__ import annotations
+
+import joblib
+import pytest
+
+from cfpredict.data import load_dataset
+from cfpredict.features import to_frame
+from cfpredict.models import meta_gbm
+
+SAMPLE = (
+    "C. Sample Problem time limit per test 2 seconds memory limit per test 256 megabytes "
+    "input standard input output standard output You are given an array a of n integers. "
+    "Note that the array may be empty. Input The first line contains n ( $$$1 \\le n \\le "
+    "2 \\cdot 10^5$$$ ). Output Print the answer modulo 998244353 . Example Input 3 1 2 3 "
+    "Output 6 Note In the first test case the answer is 6 ."
+)
+
+
+@pytest.fixture(scope="session")
+def sample_statement() -> str:
+    return SAMPLE
+
+
+@pytest.fixture(scope="session")
+def small_bundle_path(tmp_path_factory):
+    df = load_dataset().sample(300, random_state=0)
+    X, y = to_frame(df["text"], df["index"]), df["rating"]
+    bundle = {"version": "test", "trained_at": "now", "n_train": len(df), "models": {
+        "with_letter": {"name": "meta_gbm+letter", "estimator": meta_gbm(True).fit(X, y),
+                        "cv_mae": 0.0, "test_mae": 300.0},
+        "text_only": {"name": "meta_gbm", "estimator": meta_gbm(False).fit(X, y),
+                      "cv_mae": 0.0, "test_mae": 450.0},
+    }}
+    path = tmp_path_factory.mktemp("model") / "model.joblib"
+    joblib.dump(bundle, path)
+    return path

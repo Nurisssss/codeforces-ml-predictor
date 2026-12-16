@@ -70,7 +70,8 @@ def run(model_names: list[str], save: bool = True) -> pd.DataFrame:
         rows.append({
             "model": name, "uses_letter": needs_index,
             "cv_mae": np.mean(cv), "cv_mae_std": np.std(cv),
-            "test_mae": test["mae"], "test_rmse": test["rmse"], "test_within_200": test["within_200"],
+            "test_mae": test["mae"], "test_rmse": test["rmse"],
+            "test_within_200": test["within_200"],
             "seconds": time.perf_counter() - start,
         })
         print(f"{name:24s} CV MAE {np.mean(cv):6.1f} ± {np.std(cv):4.1f} | "
@@ -121,7 +122,8 @@ def _save_best(results: pd.DataFrame, df: pd.DataFrame) -> None:
         model = clone(MODELS[best["model"]][0]()).fit(X, y)
         bundle["models"][kind] = {
             "name": best["model"], "estimator": model,
-            "cv_mae": round(float(best["cv_mae"]), 1), "test_mae": round(float(best["test_mae"]), 1),
+            "cv_mae": round(float(best["cv_mae"]), 1),
+            "test_mae": round(float(best["test_mae"]), 1),
         }
         print(f"saved {kind}: {best['model']} (test MAE {best['test_mae']:.0f})")
     ARTIFACTS_DIR.mkdir(exist_ok=True)
@@ -132,7 +134,8 @@ def _save_best(results: pd.DataFrame, df: pd.DataFrame) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train and compare rating predictors.")
     parser.add_argument("--models", nargs="+", choices=list(MODELS), default=list(MODELS))
-    parser.add_argument("--no-save", action="store_true", help="do not write artifacts/model.joblib")
+    parser.add_argument("--no-save", action="store_true",
+                        help="do not write artifacts/model.joblib")
     args = parser.parse_args()
     run(args.models, save=not args.no_save)
 

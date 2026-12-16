@@ -1,0 +1,69 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import MAX_BATCH, app
+
+
+@pytest.fixture
+def client(small_bundle_path, monkeypatch):
+    monkeypatch.setenv("MODEL_PATH", str(small_bundle_path))
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def client_without_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.joblib"))
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health(client):
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json()["model_loaded"] is True
+
+
+def test_model_info_hides_estimators(client):
+    info = client.get("/model").json()
+    assert set(info["models"]) == {"with_letter", "text_only"}
+    assert "estimator" not in info["models"]["with_letter"]
+
+
+def test_predict(client, sample_statement):
+    r = client.post("/predict", json={"statement": sample_statement})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["used_letter"] is True and body["rating"] % 100 == 0
+    assert "x-process-time-ms" in r.headers
+
+
+def test_predict_with_explicit_index(client, sample_statement):
+    r = client.post("/predict", json={"statement": sample_statement, "index": "E2"})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("payload", [
+    {"statement": "too short"},
+    {"statement": "x" * 60, "index": "AB"},
+    {"statement": "x" * 50_001},
+    {},
+])
+def test_invalid_input_is_rejected(client, payload):
+    assert client.post("/predict", json=payload).status_code == 422
+
+
+def test_batch(client, sample_statement):
+    items = [{"statement": sample_statement}, {"statement": sample_statement, "index": "A"}]
+    r = client.post("/predict/batch", json={"items": items})
+    assert r.status_code == 200 and len(r.json()["predictions"]) == 2
+
+
+def test_batch_limit(client, sample_statement):
+    items = [{"statement": sample_statement}] * (MAX_BATCH + 1)
+    assert client.post("/predict/batch", json={"items": items}).status_code == 422
+
+
+def test_without_model_returns_503(client_without_model, sample_statement):
+    assert client_without_model.get("/health").json()["model_loaded"] is False
+    r = client_without_model.post("/predict", json={"statement": sample_statement})
+    assert r.status_code == 503

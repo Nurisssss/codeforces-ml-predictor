@@ -82,7 +82,9 @@ async def timing_header(request: Request, call_next):
 def _predictor(request: Request) -> Predictor:
     predictor = request.app.state.predictor
     if predictor is None:
-        raise HTTPException(status_code=503, detail="Model not loaded. Run: python -m cfpredict.train")
+        raise HTTPException(
+            status_code=503, detail="Model not loaded. Run: python -m cfpredict.train"
+        )
     return predictor
 
 
