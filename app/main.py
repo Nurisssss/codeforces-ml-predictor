@@ -1,0 +1,111 @@
+"""HTTP API for the rating predictor.
+
+    uvicorn app.main:app --reload       # then open http://localhost:8000/docs
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from cfpredict import __version__
+from cfpredict.predict import Predictor
+
+log = logging.getLogger("app")
+
+MAX_STATEMENT_CHARS = 50_000
+MAX_BATCH = 50
+INDEX_PATTERN = r"^[A-Za-z][0-9]?$"
+
+
+class PredictRequest(BaseModel):
+    statement: str = Field(
+        min_length=50, max_length=MAX_STATEMENT_CHARS,
+        description="Problem statement as copied from the problem page.",
+    )
+    index: str | None = Field(
+        default=None, pattern=INDEX_PATTERN,
+        description="Problem letter (A, B, ..., E2). Optional: read from the statement "
+                    "header if present; without it a weaker text-only model is used.",
+    )
+
+
+class PredictResponse(BaseModel):
+    rating: int = Field(description="Predicted rating, rounded to a multiple of 100.")
+    raw: float = Field(description="Unrounded model output.")
+    model: str
+    used_letter: bool
+    expected_error: float = Field(description="Mean absolute error on held-out contests.")
+
+
+class BatchRequest(BaseModel):
+    items: list[PredictRequest] = Field(min_length=1, max_length=MAX_BATCH)
+
+
+class BatchResponse(BaseModel):
+    predictions: list[PredictResponse]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    path = os.environ.get("MODEL_PATH")
+    try:
+        app.state.predictor = Predictor.load(path) if path else Predictor.load()
+        log.info("model loaded: %s", app.state.predictor.info["models"])
+    except FileNotFoundError as exc:
+        app.state.predictor = None  # serve /health so the problem is visible, not a crash
+        log.error("%s", exc)
+    yield
+
+
+app = FastAPI(
+    title="Codeforces Difficulty Predictor",
+    version=__version__,
+    description="Predicts the rating of a Codeforces problem from its statement.",
+    lifespan=lifespan,
+)
+
+
+@app.middleware("http")
+async def timing_header(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    response.headers["X-Process-Time-Ms"] = f"{(time.perf_counter() - start) * 1000:.1f}"
+    return response
+
+
+def _predictor(request: Request) -> Predictor:
+    predictor = request.app.state.predictor
+    if predictor is None:
+        raise HTTPException(status_code=503, detail="Model not loaded. Run: python -m cfpredict.train")
+    return predictor
+
+
+@app.get("/health")
+def health(request: Request) -> dict:
+    return {"status": "ok", "model_loaded": request.app.state.predictor is not None,
+            "version": __version__}
+
+
+@app.get("/model")
+def model_info(request: Request) -> dict:
+    return _predictor(request).info
+
+
+@app.post("/predict", response_model=PredictResponse)
+def predict(body: PredictRequest, request: Request) -> PredictResponse:
+    p = _predictor(request).predict(body.statement, body.index)
+    return PredictResponse(**p.__dict__)
+
+
+@app.post("/predict/batch", response_model=BatchResponse)
+def predict_batch(body: BatchRequest, request: Request) -> BatchResponse:
+    preds = _predictor(request).predict_many(
+        [item.statement for item in body.items], [item.index for item in body.items]
+    )
+    return BatchResponse(predictions=[PredictResponse(**p.__dict__) for p in preds])

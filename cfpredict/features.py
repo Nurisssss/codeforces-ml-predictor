@@ -88,7 +88,7 @@ class MetaFeatures(BaseEstimator, TransformerMixin):
         body = X["body"].fillna("")
         cols = {
             "time_limit_s": X["time_limit_s"].astype(float),
-            "log_memory_mb": np.log2(X["memory_mb"].astype(float).clip(lower=1)),
+            "log_memory_mb": np.log2(X["memory_mb"].astype(float).clip(lower=1)),  # NaN stays NaN
             "interactive": X["interactive"].astype(float),
             "max_constraint_log10": body.map(max_constraint_log10),
             "log_body_words": np.log1p(body.str.split().str.len().fillna(0)),

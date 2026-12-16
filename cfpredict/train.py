@@ -77,7 +77,10 @@ def run(model_names: list[str], save: bool = True) -> pd.DataFrame:
               f"test MAE {test['mae']:6.1f} | within ±200: {test['within_200']:.0%}")
 
     results = pd.DataFrame(rows).sort_values("cv_mae").reset_index(drop=True)
-    _write_results(results, n_train=len(train_df), n_test=len(test_df))
+    if set(model_names) == set(MODELS):
+        _write_results(results, n_train=len(train_df), n_test=len(test_df))
+    else:
+        print("\npartial run: results/ not updated (run without --models to refresh it)")
     if save:
         _save_best(results, df)
     return results

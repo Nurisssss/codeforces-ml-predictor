@@ -31,8 +31,8 @@ class Statement:
 
     title: str = ""
     index: str = ""
-    time_limit_s: float = 0.0
-    memory_mb: int = 0
+    time_limit_s: float = math.nan  # NaN when the header is missing (pasted body only)
+    memory_mb: float = math.nan
     legend: str = ""
     input_spec: str = ""
     output_spec: str = ""
@@ -72,7 +72,7 @@ def parse_statement(raw: str) -> Statement:
         st.index = header["index"]
         st.title = header["title"].strip()
         st.time_limit_s = float(header["time"])
-        st.memory_mb = int(header["memory"])
+        st.memory_mb = float(header["memory"])
         rest = raw[header.end():]
 
     # Sections always come in this order, so each marker is searched for only after the
