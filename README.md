@@ -32,8 +32,31 @@ remaining data. "Inputs" lists what a model needs besides the statement.
 | Always predict the median | – | 689 ± 17 | 705 | 18% |
 
 MAE = mean absolute error in rating points. All 16 models: [`results/RESULTS.md`](results/RESULTS.md).
-The service uses the best model for whatever the user knows: round + letter, letter only,
-or the statement alone.
+
+### Any combination of inputs
+
+A problem can come with any subset of {letter, round, tags}. A Codeforces round gives all
+three; a problem you invented gives none. The service keeps **one specialist per
+combination**, 8 in total. Each was chosen by cross-validation among:
+- a statement model
+- a metadata-only model
+- blends of the two
+
+For each request the predictor uses, among the specialists whose inputs it has, the one
+with the lowest CV error, so knowing more never makes a prediction worse.
+
+| Known besides the statement | CV MAE | Test MAE | 80% range coverage (test) |
+|---|---:|---:|---:|
+| nothing | 398 | 434 | 81% |
+| round | 379 | 416 | 85% |
+| tags | 384 | 420 | 83% |
+| round + tags | 356 | 404 | 83% |
+| letter | 302 | 298 | 87% |
+| letter + tags | 296 | 284 | 90% |
+| letter + round | **168** | **186** | 87% |
+| letter + round + tags | 172 | 182 | 88% (served by letter + round, lower CV) |
+
+Details: [`results/SCENARIOS.md`](results/SCENARIOS.md).
 
 ### What I learned
 
@@ -49,10 +72,16 @@ or the statement alone.
    problems, since it needs no statements. Training on everything since 2014 gave MAE 215;
    only contests since 2024 gave 192. Older rounds had fewer problems and ratings drift,
    so old data adds noise. See [`results/MORE_DATA.md`](results/MORE_DATA.md).
-4. **Tags did not help.** Codeforces tags ("dp", "graphs") improved nothing once the round and
-   letter were known (CV 174 vs 169). A new problem has no tags anyway, so tag models are
-   compared but not served.
-5. **Domain features beat raw words.** Without round and letter, features a competitive
+4. **Tags help only when the letter is unknown.** Codeforces tags ("dp", "graphs") improved
+   nothing once the round and letter were known (CV 172 vs 168). Without them, they help a
+   little (398 → 384).
+5. **One model for every case lost to specialists.** I first trained a single model with
+   inputs randomly hidden, so it could handle any combination. With the letter and round
+   known it scored 311, against 186 for the specialist. The trees spent their splits on
+   text features, which help every row, and diluted the letter × round interaction.
+   Explicit "input known" flags and more capacity did not fix it. Eight small specialists
+   behind a router did.
+6. **Domain features beat raw words.** Without round and letter, features a competitive
    programmer reads first did better than TF-IDF alone (456 vs 554):
    - the largest constraint (`2·10^5` → 5.3)
    - time and memory limits
@@ -90,7 +119,8 @@ model and 81% with the text-only one.
 
 ```bash
 pip install -r requirements.txt
-python -m cfpredict.train          # runs all experiments (~5 min), saves artifacts/model.joblib
+python -m cfpredict.train          # all experiments + served models (~10 min)
+python -m cfpredict.train --serve-only   # only the 8 served models (~3 min)
 uvicorn app.main:app --reload      # API docs at http://localhost:8000/docs
 ```
 
@@ -135,7 +165,7 @@ curl -X POST localhost:8000/predict -H 'Content-Type: application/json' \
 ### Command line
 
 ```bash
-python -m cfpredict.predict statement.txt --index D --division div2
+python -m cfpredict.predict statement.txt --index D --division div2 --tags "dp;graphs"
 python -m cfpredict.data           # dataset summary
 ```
 
@@ -162,6 +192,7 @@ cfpredict/
   features.py   statement → model input; hand-made features (letter, round, constraints, ...)
   models.py     all compared models as sklearn pipelines
   train.py      cross-validation, held-out evaluation, results table, saving the best models
+  scenarios.py  one specialist per combination of known inputs, and the router logic
   interval.py   prediction ranges from out-of-fold errors (split conformal)
   predict.py    Predictor: loads the bundle, picks the letter or text-only model
 app/main.py     FastAPI service
@@ -204,3 +235,4 @@ CI (GitHub Actions) runs the linter and tests, then builds the Docker image and 
 | 2026-12 | + problem letter | **299** |
 | 2026-12 | Website with structured input and calibrated 80% ranges | 299 |
 | 2026-12 | + round type (Div. 1 … Div. 4) from the contest name, blended with the text model | **186** |
+| 2026-12 | One specialist per combination of known inputs (letter, round, tags) | 186 / 434 |

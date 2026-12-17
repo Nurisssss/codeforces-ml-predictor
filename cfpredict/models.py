@@ -87,11 +87,12 @@ def _gbm(max_leaf_nodes: int = 15, max_iter: int = 300, learning_rate: float = 0
     )
 
 
-def contest_only(use_tags: bool = False) -> Pipeline:
+def contest_only(use_tags: bool = False, use_index: bool = True,
+                 use_division: bool = True) -> Pipeline:
     """Letter and division (and optionally tags), no statement at all."""
     return Pipeline([
-        ("meta", MetaFeatures(use_index=True, use_division=True, use_tags=use_tags,
-                              statement=False)),
+        ("meta", MetaFeatures(use_index=use_index, use_division=use_division,
+                              use_tags=use_tags, statement=False)),
         ("gbm", _gbm()),
     ])
 
@@ -154,12 +155,4 @@ MODELS: dict[str, tuple[Callable[[], object], frozenset[str]]] = {
     "letter+division+tags": (lambda: contest_only(use_tags=True), LETTER_DIVISION_TAGS),
     "text_svd_meta_gbm+letter+division+tags": (
         lambda: text_svd_meta_gbm(True, use_division=True, use_tags=True), LETTER_DIVISION_TAGS),
-}
-
-# What the service can serve, from the most to the least informed. Models that need tags
-# are only compared, not served: a new problem has no tags yet.
-SERVED_KINDS: dict[str, frozenset[str]] = {
-    "letter_division": LETTER_DIVISION,
-    "with_letter": LETTER,
-    "text_only": NONE,
 }

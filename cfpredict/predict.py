@@ -15,8 +15,9 @@ import numpy as np
 
 from .codeforces import DIVISIONS
 from .config import MAX_RATING, MIN_RATING, MODEL_PATH
-from .features import MetaFeatures, from_fields, letter_position, to_frame
+from .features import MetaFeatures, from_fields, to_frame
 from .interval import apply_interval
+from .scenarios import known_inputs
 
 
 @dataclass(frozen=True)
@@ -28,17 +29,15 @@ class Prediction:
     model: str           # which model produced it
     used_letter: bool    # whether the problem letter was known and used
     used_division: bool  # whether the round type (Div. 1 ... Div. 4) was known and used
+    used_tags: bool      # whether the algorithm tags were known and used
     expected_error: float  # the model's MAE on held-out contests
-
-
-# Most to least informed: a request uses the first kind whose inputs it has.
-KIND_ORDER = [("letter_division", True, True), ("with_letter", True, False),
-              ("text_only", False, False)]
+    coverage: float      # share of held-out problems whose rating fell inside their range
 
 
 class Predictor:
-    """Wraps the saved models and picks, for each request, the most informed one it can
-    use: letter + division, then letter only, then statement only."""
+    """Wraps the saved specialists (one per combination of known inputs, see
+    scenarios.py). For each request it uses, among the specialists whose inputs the request
+    has, the one with the lowest cross-validated error: knowing more never hurts."""
 
     def __init__(self, bundle: dict):
         if not bundle.get("models"):
@@ -65,8 +64,9 @@ class Predictor:
         }
 
     def predict_many(self, statements: list[str], indexes: list[str | None] | None = None,
-                     divisions: list[str | None] | None = None) -> list[Prediction]:
-        return self._predict_frame(to_frame(statements, indexes, divisions))
+                     divisions: list[str | None] | None = None,
+                     tags: list | None = None) -> list[Prediction]:
+        return self._predict_frame(to_frame(statements, indexes, divisions, tags))
 
     def predict_fields(self, **fields) -> tuple[Prediction, dict[str, float]]:
         """Rate a problem from the structured form; also returns the features the model
@@ -74,38 +74,38 @@ class Predictor:
         frame = from_fields(**fields)
         return self._predict_frame(frame)[0], signals(frame)
 
-    def _kind_for(self, has_letter: bool, has_division: bool) -> str:
-        models = self.bundle["models"]
-        for kind, needs_letter, needs_division in KIND_ORDER:
-            if kind in models and (has_letter or not needs_letter) and (
-                    has_division or not needs_division):
-                return kind
-        return next(iter(models))
+    def _model_for(self, known: frozenset[str]) -> str:
+        usable = [key for key, entry in self.bundle["models"].items()
+                  if set(entry.get("inputs", [])) <= known]
+        if not usable:
+            raise ValueError("model bundle has no statement-only model")
+        return min(usable, key=lambda key: self.bundle["models"][key]["cv_mae"])
 
     def _predict_frame(self, frame) -> list[Prediction]:
-        has_letter = frame["index"].map(lambda s: not np.isnan(letter_position(s)))
-        has_division = frame["division"].fillna("") != ""
-        kinds = [self._kind_for(lt, dv) for lt, dv in zip(has_letter, has_division, strict=True)]
+        keys = [self._model_for(known) for known in known_inputs(frame)]
         results: list[Prediction | None] = [None] * len(frame)
-        for kind in dict.fromkeys(kinds):
-            rows = [i for i, k in enumerate(kinds) if k == kind]
-            entry = self.bundle["models"][kind]
+        for key in dict.fromkeys(keys):
+            rows = [i for i, k in enumerate(keys) if k == key]
+            entry = self.bundle["models"][key]
+            used = set(entry.get("inputs", []))
+            interval = entry.get("interval") or {}
             raw = entry["estimator"].predict(frame.iloc[rows])
             for pos, value in zip(rows, raw, strict=True):
                 value = float(np.clip(value, MIN_RATING, MAX_RATING))
-                low, high = apply_interval(entry.get("interval"), value, entry["test_mae"])
+                low, high = apply_interval(interval, value, entry["test_mae"])
                 results[pos] = Prediction(
                     rating=int(round(value, -2)), low=low, high=high,
                     raw=round(value, 1), model=entry["name"],
-                    used_letter=kind in ("letter_division", "with_letter"),
-                    used_division=kind == "letter_division",
-                    expected_error=entry["test_mae"],
+                    used_letter="letter" in used, used_division="division" in used,
+                    used_tags="tags" in used, expected_error=entry["test_mae"],
+                    coverage=interval.get("test_coverage", interval.get("coverage", 0.8)),
                 )
         return results  # type: ignore[return-value]
 
     def predict(self, statement: str, index: str | None = None,
-                division: str | None = None) -> Prediction:
-        return self.predict_many([statement], [index], [division])[0]
+                division: str | None = None, tags: list[str] | str | None = None
+                ) -> Prediction:
+        return self.predict_many([statement], [index], [division], [tags])[0]
 
 
 def signals(frame) -> dict[str, float]:
@@ -121,11 +121,12 @@ def main() -> None:
     parser.add_argument("file", type=Path, help="text file with the problem statement")
     parser.add_argument("--index", help="problem letter, e.g. C or E2")
     parser.add_argument("--division", choices=DIVISIONS, help="round type, e.g. div2")
+    parser.add_argument("--tags", help='algorithm tags separated by ";", e.g. "dp;graphs"')
     args = parser.parse_args()
     p = Predictor.load().predict(args.file.read_text(encoding="utf-8"), args.index,
-                                 args.division)
-    used = [name for name, flag in (("letter", p.used_letter), ("division", p.used_division))
-            if flag]
+                                 args.division, args.tags)
+    used = [name for name, flag in (("letter", p.used_letter), ("division", p.used_division),
+                                    ("tags", p.used_tags)) if flag]
     print(f"Predicted rating: {p.rating}  (likely {p.low}-{p.high}; "
           f"±{p.expected_error:.0f} on average; uses {' + '.join(used) or 'the text only'}; "
           f"model {p.model})")

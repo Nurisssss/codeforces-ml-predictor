@@ -53,7 +53,10 @@ class PredictResponse(BaseModel):
     model: str
     used_letter: bool
     used_division: bool
+    used_tags: bool
     expected_error: float = Field(description="Mean absolute error on held-out contests.")
+    coverage: float = Field(description="Share of held-out problems whose rating fell "
+                                        "inside their range.")
 
 
 class FormRequest(BaseModel):
@@ -73,8 +76,6 @@ class FormRequest(BaseModel):
 
 
 class FormResponse(PredictResponse):
-    coverage: float = Field(description="Share of held-out problems whose rating fell "
-                                        "inside their range.")
     signals: dict[str, float | None] = Field(description="Features the model extracted.")
 
 
@@ -150,13 +151,8 @@ def predict(body: PredictRequest, request: Request) -> PredictResponse:
 
 @app.post("/predict/form", response_model=FormResponse)
 def predict_form(body: FormRequest, request: Request) -> FormResponse:
-    predictor = _predictor(request)
-    p, signals = predictor.predict_fields(**body.model_dump())
-    kind = ("letter_division" if p.used_division
-            else "with_letter" if p.used_letter else "text_only")
-    interval = predictor.bundle["models"][kind].get("interval") or {}
-    return FormResponse(**p.__dict__, signals=signals,
-                        coverage=interval.get("test_coverage", interval.get("coverage", 0.8)))
+    p, signals = _predictor(request).predict_fields(**body.model_dump())
+    return FormResponse(**p.__dict__, signals=signals)
 
 
 @app.post("/predict/batch", response_model=BatchResponse)

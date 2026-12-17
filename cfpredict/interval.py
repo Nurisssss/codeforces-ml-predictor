@@ -11,21 +11,11 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from sklearn.model_selection import GroupKFold
 
-from .config import MAX_RATING, MIN_RATING, N_FOLDS
+from .config import MAX_RATING, MIN_RATING
 
 COVERAGE = 0.8
 N_BINS = 3
-
-
-def out_of_fold_predictions(factory, X, y, groups) -> np.ndarray:
-    """Each prediction comes from a model that never saw that problem's contest."""
-    pred = np.empty(len(y), dtype=float)
-    for train_idx, val_idx in GroupKFold(n_splits=N_FOLDS).split(X, y, groups):
-        model = factory().fit(X.iloc[train_idx], y.iloc[train_idx])
-        pred[val_idx] = model.predict(X.iloc[val_idx])
-    return np.clip(pred, MIN_RATING, MAX_RATING)
 
 
 def fit_interval(pred, y, coverage: float = COVERAGE, n_bins: int = N_BINS) -> dict:

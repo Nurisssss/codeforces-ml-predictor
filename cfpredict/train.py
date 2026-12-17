@@ -13,15 +13,14 @@ import time
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
 from sklearn.model_selection import GroupKFold
 
 from . import __version__
 from .config import ARTIFACTS_DIR, MAX_RATING, MIN_RATING, MODEL_PATH, N_FOLDS, RESULTS_DIR
 from .data import load_dataset, train_test_split_grouped
 from .features import to_frame
-from .interval import empirical_coverage, fit_interval, out_of_fold_predictions
-from .models import MODELS, SERVED_KINDS
+from .models import MODELS
+from .scenarios import SCENARIOS, scenario_key, select_and_fit
 
 
 def clip_rating(pred) -> np.ndarray:
@@ -58,9 +57,13 @@ def describe_inputs(inputs: frozenset[str]) -> str:
     return ", ".join(i for i in order if i in inputs) or "-"
 
 
-def run(model_names: list[str], save: bool = True) -> pd.DataFrame:
+def run(model_names: list[str], save: bool = True) -> pd.DataFrame | None:
     df = load_dataset()
     train_df, test_df = train_test_split_grouped(df)
+    if not model_names:          # --serve-only: skip the comparison
+        if save:
+            _save_scenarios(df, train_df, test_df)
+        return None
     X_train, y_train, g_train = build_xy(train_df)
     X_test, y_test, _ = build_xy(test_df)
     print(f"train: {len(train_df)} problems, test: {len(test_df)} problems "
@@ -90,7 +93,7 @@ def run(model_names: list[str], save: bool = True) -> pd.DataFrame:
     else:
         print("\npartial run: results/ not updated (run without --models to refresh it)")
     if save:
-        _save_best(results, df, train_df, test_df)
+        _save_scenarios(df, train_df, test_df)
     return results
 
 
@@ -115,42 +118,41 @@ def _write_results(results: pd.DataFrame, n_train: int, n_test: int) -> None:
     print(f"\nwrote {RESULTS_DIR / 'RESULTS.md'}")
 
 
-def _save_best(results: pd.DataFrame, df: pd.DataFrame,
-               train_df: pd.DataFrame, test_df: pd.DataFrame) -> None:
-    """Refit the best model of each kind on ALL data and save them together, with the
-    prediction range calibrated on out-of-fold errors."""
-    X, y, groups = build_xy(df)
+def _save_scenarios(df: pd.DataFrame, train_df: pd.DataFrame, test_df: pd.DataFrame) -> None:
+    """Train the specialist for every combination of known inputs (see scenarios.py) on
+    ALL data, with ranges calibrated on out-of-fold errors, and save them together."""
+    X_all, y_all, _ = build_xy(df)
     X_train, y_train, g_train = build_xy(train_df)
     X_test, y_test, _ = build_xy(test_df)
-    real = results[results["model"] != "median_baseline"]
+    print("\nserved models, one per combination of known inputs:")
     bundle = {"version": __version__, "trained_at": dt.datetime.now(dt.UTC).isoformat(),
               "n_train": len(df), "models": {}}
-    for kind, inputs in SERVED_KINDS.items():
-        candidates = real[real["inputs"] == describe_inputs(inputs)]
-        if candidates.empty:
-            continue
-        best = candidates.iloc[0]
-        factory = MODELS[best["model"]][0]
-
-        # 1) check the range honestly: calibrate on train, measure on the held-out contests
-        check = fit_interval(out_of_fold_predictions(factory, X_train, y_train, g_train), y_train)
-        test_pred = clip_rating(factory().fit(X_train, y_train).predict(X_test))
-        test_coverage = empirical_coverage(check, test_pred, y_test)
-        # 2) the range that is shipped is calibrated on all data
-        interval = fit_interval(out_of_fold_predictions(factory, X, y, groups), y)
-        interval["test_coverage"] = round(test_coverage, 3)
-
-        bundle["models"][kind] = {
-            "name": best["model"], "estimator": clone(factory()).fit(X, y),
-            "cv_mae": round(float(best["cv_mae"]), 1),
-            "test_mae": round(float(best["test_mae"]), 1),
-            "interval": interval,
-        }
-        print(f"saved {kind}: {best['model']} (test MAE {best['test_mae']:.0f}, "
-              f"80% range covers {test_coverage:.0%} of held-out problems)")
+    for inputs in SCENARIOS:
+        entry = select_and_fit(inputs, X_train, y_train, g_train, X_test, y_test, X_all, y_all)
+        bundle["models"][scenario_key(inputs)] = entry
+        print(f"  {entry['name']:42s} CV {entry['cv_mae']:6.1f} | test {entry['test_mae']:6.1f}"
+              f" | 80% range covers {entry['interval']['test_coverage']:.0%}")
+    _write_scenarios(bundle["models"])
     ARTIFACTS_DIR.mkdir(exist_ok=True)
     joblib.dump(bundle, MODEL_PATH)
     print(f"model bundle -> {MODEL_PATH}")
+
+
+def _write_scenarios(models: dict) -> None:
+    rows = ["| Known besides the statement | Served model | CV MAE | Test MAE | Within ±200 "
+            "| 80% range coverage (test) |", "|---|---|---:|---:|---:|---:|"]
+    for key, e in models.items():
+        known = key.replace("+", " + ") if key != "statement" else "nothing"
+        rows.append(f"| {known} | {e['name'].split(': ', 1)[1]} | {e['cv_mae']:.0f} "
+                    f"| {e['test_mae']:.0f} | {e['test_within_200']:.0%} "
+                    f"| {e['interval']['test_coverage']:.0%} |")
+    RESULTS_DIR.mkdir(exist_ok=True)
+    (RESULTS_DIR / "SCENARIOS.md").write_text(
+        "# Served models\n\nOne specialist per combination of known inputs, chosen by "
+        "cross-validation (grouped by contest) among a statement model, a metadata-only "
+        "model and blends of the two. Test = the held-out contests.\n\n"
+        + "\n".join(rows) + "\n")
+    print(f"wrote {RESULTS_DIR / 'SCENARIOS.md'}")
 
 
 def main() -> None:
@@ -158,8 +160,10 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", choices=list(MODELS), default=list(MODELS))
     parser.add_argument("--no-save", action="store_true",
                         help="do not write artifacts/model.joblib")
+    parser.add_argument("--serve-only", action="store_true",
+                        help="skip the comparison; only train the served models")
     args = parser.parse_args()
-    run(args.models, save=not args.no_save)
+    run([] if args.serve_only else args.models, save=not args.no_save)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ COPY app ./app
 COPY problems.csv .
 
 # Train the two served models at build time so the image is self-contained.
-RUN python -m cfpredict.train --models text_svd_meta_gbm text_svd_meta_gbm+letter blend+letter+division
+RUN python -m cfpredict.train --serve-only
 
 RUN useradd --create-home appuser
 USER appuser

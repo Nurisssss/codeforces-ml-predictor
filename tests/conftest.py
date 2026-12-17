@@ -40,16 +40,26 @@ def form_payload() -> dict:
 @pytest.fixture(scope="session")
 def small_bundle_path(tmp_path_factory):
     df = load_dataset().sample(300, random_state=0)
-    X, y = to_frame(df["text"], df["index"], df["division"]), df["rating"]
+    X, y = to_frame(df["text"], df["index"], df["division"], df["tags"]), df["rating"]
+    interval = {"coverage": 0.8, "test_coverage": 0.85, "edges": [1500.0],
+                "offsets": [[-300.0, 300.0], [-500.0, 500.0]]}
+
+    def entry(name, estimator, inputs, cv_mae, with_interval=True):
+        return {"name": name, "estimator": estimator.fit(X, y), "inputs": inputs,
+                "cv_mae": cv_mae, "test_mae": cv_mae,
+                "interval": interval if with_interval else None}
+
     bundle = {"version": "test", "trained_at": "now", "n_train": len(df), "models": {
-        "letter_division": {"name": "letter+division", "estimator": contest_only().fit(X, y),
-                            "cv_mae": 0.0, "test_mae": 190.0},
-        "with_letter": {"name": "meta_gbm+letter", "estimator": meta_gbm(True).fit(X, y),
-                        "cv_mae": 0.0, "test_mae": 300.0,
-                        "interval": {"coverage": 0.8, "test_coverage": 0.85, "edges": [1500.0],
-                                     "offsets": [[-300.0, 300.0], [-500.0, 500.0]]}},
-        "text_only": {"name": "meta_gbm", "estimator": meta_gbm(False).fit(X, y),
-                      "cv_mae": 0.0, "test_mae": 450.0},
+        "statement": entry("statement: statement", meta_gbm(False), [], 450.0, False),
+        "letter": entry("letter: statement", meta_gbm(True), ["letter"], 300.0),
+        "letter+division": entry("letter+division: metadata", contest_only(),
+                                 ["division", "letter"], 190.0),
+        "letter+division+tags": entry("letter+division+tags: metadata",
+                                      contest_only(use_tags=True),
+                                      ["division", "letter", "tags"], 195.0),
+        "tags": entry("tags: metadata",
+                      contest_only(use_tags=True, use_index=False, use_division=False),
+                      ["tags"], 420.0),
     }}
     path = tmp_path_factory.mktemp("model") / "model.joblib"
     joblib.dump(bundle, path)
