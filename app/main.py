@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from cfpredict import __version__
-from cfpredict.codeforces import DIVISIONS
+from cfpredict.codeforces import DIVISIONS, TAGS
 from cfpredict.predict import Predictor
 
 log = logging.getLogger("app")
@@ -28,6 +28,9 @@ MAX_STATEMENT_CHARS = 50_000
 MAX_BATCH = 50
 INDEX_PATTERN = r"^[A-Za-z][0-9]?$"
 Division = Literal[tuple(DIVISIONS)]  # type: ignore[valid-type]
+Tag = Literal[tuple(TAGS)]  # type: ignore[valid-type]
+TAGS_HELP = ("Algorithms the intended solution uses, as Codeforces tags (dp, graphs, ...). "
+             "Optional; helps most when the letter is unknown.")
 DIVISION_HELP = ("Round type: " + ", ".join(DIVISIONS) + ". Optional; with the letter it "
                  "gives the most accurate model (D in Div. 1 is far harder than D in Div. 4).")
 
@@ -43,6 +46,7 @@ class PredictRequest(BaseModel):
                     "header if present; without it a weaker text-only model is used.",
     )
     division: Division | None = Field(default=None, description=DIVISION_HELP)
+    tags: list[Tag] = Field(default_factory=list, max_length=10, description=TAGS_HELP)
 
 
 class PredictResponse(BaseModel):
@@ -65,6 +69,7 @@ class FormRequest(BaseModel):
     title: str = Field(default="", max_length=120)
     index: str | None = Field(default=None, pattern=INDEX_PATTERN)
     division: Division | None = Field(default=None, description=DIVISION_HELP)
+    tags: list[Tag] = Field(default_factory=list, max_length=10, description=TAGS_HELP)
     time_limit_s: float = Field(ge=0.25, le=15, description="Time limit in seconds.")
     memory_mb: int = Field(ge=16, le=2048, description="Memory limit in megabytes.")
     legend: str = Field(min_length=30, max_length=20_000, description="The story / task.")
@@ -138,6 +143,12 @@ def health(request: Request) -> dict:
             "version": __version__}
 
 
+@app.get("/tags")
+def tags() -> list[str]:
+    """The Codeforces tags the API accepts."""
+    return TAGS
+
+
 @app.get("/model")
 def model_info(request: Request) -> dict:
     return _predictor(request).info
@@ -145,7 +156,7 @@ def model_info(request: Request) -> dict:
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(body: PredictRequest, request: Request) -> PredictResponse:
-    p = _predictor(request).predict(body.statement, body.index, body.division)
+    p = _predictor(request).predict(body.statement, body.index, body.division, body.tags)
     return PredictResponse(**p.__dict__)
 
 
@@ -159,6 +170,6 @@ def predict_form(body: FormRequest, request: Request) -> FormResponse:
 def predict_batch(body: BatchRequest, request: Request) -> BatchResponse:
     preds = _predictor(request).predict_many(
         [item.statement for item in body.items], [item.index for item in body.items],
-        [item.division for item in body.items],
+        [item.division for item in body.items], [item.tags for item in body.items],
     )
     return BatchResponse(predictions=[PredictResponse(**p.__dict__) for p in preds])

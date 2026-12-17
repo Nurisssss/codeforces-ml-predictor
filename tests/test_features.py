@@ -33,3 +33,11 @@ def test_meta_features_shape_and_values(sample_statement):
     assert values["letter_position"] == 2
     assert values["has_modulo"] == 1
     assert np.isclose(values["max_constraint_log10"], math.log10(2) + 5)
+
+
+def test_from_fields_keeps_only_known_tags():
+    from cfpredict.features import from_fields
+
+    frame = from_fields(legend="Some legend text here.", input_spec="n", output_spec="x",
+                        tags=["dp", "made up", "greedy"])
+    assert sorted(frame["tags"].iloc[0].split(";")) == ["dp", "greedy"]

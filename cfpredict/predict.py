@@ -110,10 +110,12 @@ class Predictor:
 
 def signals(frame) -> dict[str, float]:
     """The hand-made features of the first row, by name (NaN -> None for JSON)."""
-    meta = MetaFeatures(use_index=True)   # division is shown as given, not as a feature
+    meta = MetaFeatures(use_index=True)   # division and tags are shown as given
     values = meta.transform(frame)[0]
-    return {name: (None if np.isnan(v) else round(float(v), 3))
-            for name, v in zip(meta.get_feature_names_out(), values, strict=True)}
+    out = {name: (None if np.isnan(v) else round(float(v), 3))
+           for name, v in zip(meta.get_feature_names_out(), values, strict=True)}
+    out["n_tags"] = float(len([t for t in frame["tags"].iloc[0].split(";") if t]))
+    return out
 
 
 def main() -> None:

@@ -71,8 +71,8 @@ def to_frame(texts: Iterable[str], indexes: Iterable[str | None] | None = None,
 
 def from_fields(*, legend: str, input_spec: str, output_spec: str, note: str = "",
                 title: str = "", index: str | None = None, division: str | None = None,
-                time_limit_s: float | None = None, memory_mb: float | None = None,
-                interactive: bool = False) -> pd.DataFrame:
+                tags: list[str] | None = None, time_limit_s: float | None = None,
+                memory_mb: float | None = None, interactive: bool = False) -> pd.DataFrame:
     """Model input for a problem typed into the structured form (one row)."""
     parts = [legend, input_spec, output_spec, note]
     return pd.DataFrame([{
@@ -80,7 +80,7 @@ def from_fields(*, legend: str, input_spec: str, output_spec: str, note: str = "
         "title": title.strip(),
         "index": (index or "").upper(),
         "division": _division(division),
-        "tags": "",
+        "tags": _tags([t for t in (tags or []) if t in TAGS]),
         "time_limit_s": math.nan if time_limit_s is None else float(time_limit_s),
         "memory_mb": math.nan if memory_mb is None else float(memory_mb),
         "interactive": bool(interactive),

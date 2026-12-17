@@ -113,3 +113,26 @@ def test_form_with_division(client, form_payload):
     form_payload["division"] = "div1"
     body = client.post("/predict/form", json=form_payload).json()
     assert body["used_division"] is True and body["used_letter"] is True
+
+
+def test_tags_endpoint_lists_codeforces_tags(client):
+    tags = client.get("/tags").json()
+    assert "dp" in tags and "data structures" in tags and "*special" not in tags
+
+
+def test_form_with_tags_and_no_letter_uses_the_tags_model(client, form_payload):
+    form_payload.update(index=None, tags=["dp", "greedy"])
+    body = client.post("/predict/form", json=form_payload).json()
+    assert body["used_tags"] is True and body["used_letter"] is False
+    assert body["model"].startswith("tags") and body["signals"]["n_tags"] == 2
+
+
+def test_predict_accepts_tags(client, sample_statement):
+    r = client.post("/predict", json={"statement": sample_statement, "tags": ["math"]})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("tags", [["not a tag"], ["*special"], ["dp"] * 11])
+def test_bad_tags_are_rejected(client, form_payload, tags):
+    form_payload["tags"] = tags
+    assert client.post("/predict/form", json=form_payload).status_code == 422

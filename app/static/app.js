@@ -34,6 +34,7 @@ const LETTER_COLORS = ["--newbie", "--pupil", "--specialist", "--expert", "--cm"
 const EXAMPLE = {
   title: "Balanced Segments",
   division: "div2",
+  tags: ["dp", "data structures"],
   index: "D",
   time_limit_s: 2,
   memory_mb: 256,
@@ -52,6 +53,20 @@ const EXAMPLE = {
     "For each test case, print the maximum number of balanced segments modulo $998\\,244\\,353$.",
   note: "In the first test case, flipping the third element gives four balanced segments.",
 };
+
+// Codeforces tags, the most common first; the rest appear behind "Show all tags".
+const COMMON_TAGS = [
+  "greedy", "math", "implementation", "dp", "constructive algorithms", "data structures",
+  "brute force", "binary search", "sortings", "graphs", "dfs and similar", "trees",
+  "number theory", "combinatorics", "strings", "bitmasks",
+];
+const OTHER_TAGS = [
+  "two pointers", "dsu", "geometry", "divide and conquer", "games", "interactive",
+  "shortest paths", "probabilities", "hashing", "flows", "matrices", "fft", "graph matchings",
+  "string suffix structures", "ternary search", "meet-in-the-middle", "2-sat",
+  "expression parsing", "chinese remainder theorem", "schedules", "communication",
+];
+const MAX_TAGS = 10;
 
 const $ = (sel) => document.querySelector(sel);
 const form = $("#form");
@@ -80,6 +95,32 @@ DIVISIONS.forEach(([value, label, color], i) => {
   $("#divisions").appendChild(el);
 });
 
+[...COMMON_TAGS, ...OTHER_TAGS].forEach((tag) => {
+  const el = document.createElement("label");
+  el.className = "tag";
+  el.hidden = OTHER_TAGS.includes(tag);
+  el.innerHTML = `<input type="checkbox" name="tags" value="${tag}"><span>${tag}</span>`;
+  $("#tags").appendChild(el);
+});
+
+function updateTags() {
+  const boxes = [...form.querySelectorAll('input[name="tags"]')];
+  const chosen = boxes.filter((b) => b.checked).length;
+  $("#tag-count").textContent = chosen ? `${chosen} selected` : "";
+  boxes.forEach((b) => { b.disabled = !b.checked && chosen >= MAX_TAGS; });
+}
+$("#tags").addEventListener("change", updateTags);
+
+$("#more-tags").addEventListener("click", (e) => {
+  const open = e.currentTarget.getAttribute("aria-expanded") !== "true";
+  document.querySelectorAll(".tag").forEach((el) => {
+    const tag = el.querySelector("input");
+    if (OTHER_TAGS.includes(tag.value)) el.hidden = !open && !tag.checked;
+  });
+  e.currentTarget.setAttribute("aria-expanded", String(open));
+  e.currentTarget.textContent = open ? "Show fewer tags" : "Show all tags";
+});
+
 const bands = $("#bands");
 RANKS.forEach(([from, , color], i) => {
   const to = i + 1 < RANKS.length ? RANKS[i + 1][0] : MAX;
@@ -102,7 +143,7 @@ interactive.addEventListener("change", () => {
   $(".toggle-text").textContent = interactive.checked ? "Yes" : "No";
 });
 
-document.querySelectorAll(".counter").forEach((counter) => {
+document.querySelectorAll(".counter[data-for]").forEach((counter) => {
   const field = form.elements[counter.dataset.for];
   const update = () => {
     const words = field.value.trim() ? field.value.trim().split(/\s+/).length : 0;
@@ -124,7 +165,10 @@ document.addEventListener("keydown", (e) => {
 $("#example").addEventListener("click", () => {
   for (const [name, value] of Object.entries(EXAMPLE)) {
     const el = form.elements[name];
-    if (name === "index" || name === "division") {
+    if (name === "tags") {
+      for (const box of form.querySelectorAll('input[name="tags"]')) box.checked = value.includes(box.value);
+      updateTags();
+    } else if (name === "index" || name === "division") {
       form.querySelector(`input[name="${name}"][value="${value}"]`).checked = true;
     } else if (el.type === "checkbox") {
       el.checked = value;
@@ -186,6 +230,7 @@ form.addEventListener("submit", async (e) => {
     title: data.get("title").trim(),
     index: data.get("index") || null,
     division: data.get("division") || null,
+    tags: data.getAll("tags"),
     time_limit_s: Number(data.get("time_limit_s")),
     memory_mb: Number(data.get("memory_mb")),
     interactive: interactive.checked,
@@ -267,6 +312,7 @@ function renderSignals(s, payload) {
   const items = [
     ["Round", `<b>${divisionLabel(payload.division)}</b>`],
     ["Problem letter", payload.index ? `<b>${payload.index}</b>` : "<b>unknown</b>"],
+    ["Solution tags", payload.tags?.length ? `<b>${payload.tags.length}</b>` : "<b>none</b>"],
     ["Largest bound", `<b>${formatConstraint(s.max_constraint_log10)}</b>`],
     ["Time limit", `<b>${s.time_limit_s} s</b>`],
     ["Memory limit", `<b>${Math.round(2 ** s.log_memory_mb)} MB</b>`],
@@ -294,7 +340,18 @@ function countUp(el, target) {
   requestAnimationFrame(frame);
 }
 
-function showResult(r) {
+function usageNote(r, payload) {
+  const used = [r.used_division && "round", r.used_letter && "letter", r.used_tags && "tags"]
+    .filter(Boolean);
+  let note = used.length ? `uses the statement + ${used.join(" + ")}` : "uses the statement only";
+  if (payload.tags?.length && !r.used_tags)
+    note += " (tags skipped: the model without them is more accurate here)";
+  else if (!r.used_letter)
+    note += " · choose the round and the letter for a much sharper estimate";
+  return note;
+}
+
+function showResult(r, payload = lastPayload) {
   const [, name, color] = rankOf(r.rating);
   document.documentElement.style.setProperty("--rank", cssVar(color));
 
@@ -313,12 +370,8 @@ function showResult(r) {
 
   renderSignals(r.signals, lastPayload);
   $("#model-line").textContent =
-    `Model: ${r.model} · average error on unseen contests ±${Math.round(r.expected_error)} ` +
-    (r.used_division
-      ? "· uses the round and the letter"
-      : r.used_letter
-        ? "· uses the letter (choose the round for a much sharper estimate)"
-        : "· text only (choose the round and the letter for a much sharper estimate)");
+    `Model: ${r.model} · average error on unseen contests ±${Math.round(r.expected_error)} · ` +
+    usageNote(r, payload);
 
   if (matchMedia("(max-width: 900px)").matches) $("#result").scrollIntoView({ behavior: "smooth" });
 }

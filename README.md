@@ -98,6 +98,10 @@ Run the app (see below) and open **http://localhost:8000**. Fill in the problem 
   together they are by far the strongest hint
 - time and memory limits, and whether the problem is interactive
 - the legend, input format, output format and notes
+- **the solution** (optional): the algorithms your intended solution uses, as Codeforces
+  tags (`dp`, `graphs`, `binary search`, ...). For a problem you invented yourself, with no
+  round and no letter, this is the best hint you can give: it brings the average error
+  from 434 to 420, and with a letter from 298 to 284
 
 Constraints can be typed in any common form: `1 ≤ n ≤ 2·10^5`, `n <= 2e5` or
 `$1 \le n \le 2 \cdot 10^5$`. They are normalized to the form of real Codeforces statements
@@ -107,6 +111,8 @@ The result shows:
 - the predicted rating and its rank colour (Pupil, Expert, Master, ...)
 - an **80% range**, drawn on the rank scale
 - the signals the model extracted: largest bound, limits, modulo, multiple tests and more
+- which inputs the chosen model used. When the round and the letter are known, the tags
+  are skipped, because the model without them is more accurate there
 
 **How the range is computed.** The model is cross-validated by contest, so every problem
 gets a prediction from a model that never saw its contest. The spread of those errors,
@@ -143,20 +149,24 @@ Then open http://localhost:8000 for the website, or http://localhost:8000/docs f
 | `POST` | `/predict/form` | Rate a problem given field by field; returns the range and extracted signals |
 | `POST` | `/predict` | Rate one statement (pasted page text) |
 | `POST` | `/predict/batch` | Rate up to 50 statements |
+| `GET` | `/tags` | The Codeforces tags accepted in `tags` |
 
 ```bash
 curl -X POST localhost:8000/predict -H 'Content-Type: application/json' \
   -d '{"statement": "You are given an array of n integers ... Input ... Output ...",
-       "index": "C", "division": "div2"}'
+       "index": "C", "division": "div2", "tags": ["dp", "greedy"]}'
 ```
 ```json
-{"rating": 1400, "low": 1100, "high": 1700, "raw": 1413.2, "model": "blend+letter+division",
- "used_letter": true, "used_division": true, "expected_error": 185.9}
+{"rating": 1400, "low": 1100, "high": 1800, "raw": 1430.3,
+ "model": "letter+division: blend 30% statement", "used_letter": true, "used_division": true,
+ "used_tags": false, "expected_error": 185.9, "coverage": 0.866}
 ```
 
 - `index` and `division` are optional. If you paste the full page text, the letter is read
   from the header. `division` is one of `div1`, `div1+2`, `div2`, `educational`, `div3`,
   `div4`, `icpc` or `other`.
+- `tags` is optional: up to 10 Codeforces tags (see `GET /tags`). The server picks the most
+  accurate model for the inputs it got, so `used_*` says which ones were actually used.
 - Input is validated: the statement must be 50–50,000 characters and the letter must look
   like `A`, `C` or `E2`. Invalid input returns `422`.
 - If no model is trained, `/health` still answers and `/predict` returns `503`.
@@ -236,3 +246,4 @@ CI (GitHub Actions) runs the linter and tests, then builds the Docker image and 
 | 2026-12 | Website with structured input and calibrated 80% ranges | 299 |
 | 2026-12 | + round type (Div. 1 … Div. 4) from the contest name, blended with the text model | **186** |
 | 2026-12 | One specialist per combination of known inputs (letter, round, tags) | 186 / 434 |
+| 2026-12 | Solution tags in the website and the API | 186 / 420 |
