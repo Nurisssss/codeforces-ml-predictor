@@ -25,7 +25,7 @@ def test_health(client):
 
 def test_model_info_hides_estimators(client):
     info = client.get("/model").json()
-    assert set(info["models"]) == {"with_letter", "text_only"}
+    assert set(info["models"]) == {"letter_division", "with_letter", "text_only"}
     assert "estimator" not in info["models"]["with_letter"]
 
 
@@ -97,3 +97,19 @@ def test_predict_form_without_letter(client, form_payload):
 def test_predict_form_validation(client, form_payload, change):
     form_payload.update(change)
     assert client.post("/predict/form", json=form_payload).status_code == 422
+
+
+def test_predict_with_division(client, sample_statement):
+    body = client.post("/predict", json={"statement": sample_statement, "division": "div2"}).json()
+    assert body["used_division"] is True and body["model"] == "letter+division"
+
+
+def test_unknown_division_is_rejected(client, sample_statement):
+    r = client.post("/predict", json={"statement": sample_statement, "division": "div9"})
+    assert r.status_code == 422
+
+
+def test_form_with_division(client, form_payload):
+    form_payload["division"] = "div1"
+    body = client.post("/predict/form", json=form_payload).json()
+    assert body["used_division"] is True and body["used_letter"] is True

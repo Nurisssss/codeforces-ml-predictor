@@ -27,6 +27,10 @@ def load_dataset(path=DATA_PATH) -> pd.DataFrame:
     df = df.dropna(subset=["text", "rating"])
     df = df[df["rating"].between(MIN_RATING, MAX_RATING)].copy()
 
+    # contest metadata (added by scripts/add_metadata.py); older CSVs may not have it
+    df["division"] = df["division"].fillna("") if "division" in df else ""
+    df["tags"] = df["tags"].fillna("") if "tags" in df else ""
+
     parsed = df["text"].map(parse_statement)
     df["body"] = parsed.map(lambda s: s.body)
     df["time_limit_s"] = parsed.map(lambda s: s.time_limit_s)
@@ -61,6 +65,8 @@ def describe(df: pd.DataFrame) -> str:
         f"rating mean / std:   {df['rating'].mean():.0f} / {df['rating'].std():.0f}",
         f"duplicate statements: {int(df['body'].duplicated().sum())}",
         f"interactive:         {int(df['interactive'].sum())}",
+        "problems by division: " + ", ".join(
+            f"{d or 'unknown'} {n}" for d, n in df["division"].value_counts().items()),
         f"MAE of always predicting the median: {median_mae:.0f}",
         "mean rating by problem letter:",
     ]

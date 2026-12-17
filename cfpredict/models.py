@@ -8,7 +8,11 @@ from collections.abc import Callable
 from sklearn.compose import ColumnTransformer
 from sklearn.decomposition import TruncatedSVD
 from sklearn.dummy import DummyRegressor
-from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.ensemble import (
+    HistGradientBoostingRegressor,
+    RandomForestRegressor,
+    VotingRegressor,
+)
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
@@ -75,43 +79,87 @@ def text_meta_ridge(use_index: bool) -> Pipeline:
     ])
 
 
-def meta_gbm(use_index: bool) -> Pipeline:
-    """Gradient boosting on the hand-made features only."""
+def _gbm(max_leaf_nodes: int = 15, max_iter: int = 300, learning_rate: float = 0.05
+         ) -> HistGradientBoostingRegressor:
+    return HistGradientBoostingRegressor(
+        max_iter=max_iter, learning_rate=learning_rate, max_leaf_nodes=max_leaf_nodes,
+        l2_regularization=1.0, random_state=RANDOM_STATE,
+    )
+
+
+def contest_only(use_tags: bool = False) -> Pipeline:
+    """Letter and division (and optionally tags), no statement at all."""
     return Pipeline([
-        ("meta", MetaFeatures(use_index=use_index)),
-        ("gbm", HistGradientBoostingRegressor(
-            max_iter=300, learning_rate=0.05, max_leaf_nodes=15,
-            l2_regularization=1.0, random_state=RANDOM_STATE,
-        )),
+        ("meta", MetaFeatures(use_index=True, use_division=True, use_tags=use_tags,
+                              statement=False)),
+        ("gbm", _gbm()),
     ])
 
 
-def text_svd_meta_gbm(use_index: bool) -> Pipeline:
+def meta_gbm(use_index: bool, use_division: bool = False) -> Pipeline:
+    """Gradient boosting on the hand-made features only."""
+    return Pipeline([
+        ("meta", MetaFeatures(use_index=use_index, use_division=use_division)),
+        ("gbm", _gbm()),
+    ])
+
+
+def text_svd_meta_gbm(use_index: bool, use_division: bool = False,
+                      use_tags: bool = False) -> Pipeline:
     """Gradient boosting on the hand-made features plus 100 latent topics of the text
     (TF-IDF compressed with truncated SVD)."""
     return Pipeline([
         ("features", ColumnTransformer([
             ("topics", make_pipeline(_tfidf(), TruncatedSVD(100, random_state=RANDOM_STATE)),
              "body"),
-            ("meta", MetaFeatures(use_index=use_index), FRAME_COLUMNS),
+            ("meta", MetaFeatures(use_index=use_index, use_division=use_division,
+                                  use_tags=use_tags), FRAME_COLUMNS),
         ])),
-        ("gbm", HistGradientBoostingRegressor(
-            max_iter=400, learning_rate=0.04, max_leaf_nodes=15,
-            l2_regularization=1.0, random_state=RANDOM_STATE,
-        )),
+        ("gbm", _gbm(max_iter=400, learning_rate=0.04)),
     ])
 
 
-MODELS: dict[str, tuple[Callable[[], object], bool]] = {
-    # name: (factory, needs the problem letter)
-    "median_baseline": (median_baseline, False),
-    "tfidf_rf": (tfidf_rf, False),
-    "tfidf_ridge": (tfidf_ridge, False),
-    "text_meta_ridge": (lambda: text_meta_ridge(use_index=False), False),
-    "meta_gbm": (lambda: meta_gbm(use_index=False), False),
-    "text_svd_meta_gbm": (lambda: text_svd_meta_gbm(use_index=False), False),
-    "letter_only": (letter_only, True),
-    "meta_gbm+letter": (lambda: meta_gbm(use_index=True), True),
-    "text_meta_ridge+letter": (lambda: text_meta_ridge(use_index=True), True),
-    "text_svd_meta_gbm+letter": (lambda: text_svd_meta_gbm(use_index=True), True),
+def blend_letter_division(text_weight: float = 0.3) -> VotingRegressor:
+    """Weighted average of the round+letter model and the text-aware one. Once the round
+    and letter are known the statement adds little, but a small share of it helps a bit
+    (weight chosen by cross-validation on the train set: 0.3)."""
+    return VotingRegressor(
+        [("contest", contest_only()), ("text", text_svd_meta_gbm(True, use_division=True))],
+        weights=[1 - text_weight, text_weight],
+    )
+
+
+NONE: frozenset[str] = frozenset()
+LETTER = frozenset({"letter"})
+LETTER_DIVISION = frozenset({"letter", "division"})
+LETTER_DIVISION_TAGS = frozenset({"letter", "division", "tags"})
+
+# name: (factory, inputs the model needs besides the statement)
+MODELS: dict[str, tuple[Callable[[], object], frozenset[str]]] = {
+    "median_baseline": (median_baseline, NONE),
+    "tfidf_rf": (tfidf_rf, NONE),
+    "tfidf_ridge": (tfidf_ridge, NONE),
+    "text_meta_ridge": (lambda: text_meta_ridge(use_index=False), NONE),
+    "meta_gbm": (lambda: meta_gbm(use_index=False), NONE),
+    "text_svd_meta_gbm": (lambda: text_svd_meta_gbm(use_index=False), NONE),
+    "letter_only": (letter_only, LETTER),
+    "meta_gbm+letter": (lambda: meta_gbm(use_index=True), LETTER),
+    "text_meta_ridge+letter": (lambda: text_meta_ridge(use_index=True), LETTER),
+    "text_svd_meta_gbm+letter": (lambda: text_svd_meta_gbm(use_index=True), LETTER),
+    "letter+division": (contest_only, LETTER_DIVISION),
+    "meta_gbm+letter+division": (lambda: meta_gbm(True, use_division=True), LETTER_DIVISION),
+    "text_svd_meta_gbm+letter+division": (
+        lambda: text_svd_meta_gbm(True, use_division=True), LETTER_DIVISION),
+    "blend+letter+division": (blend_letter_division, LETTER_DIVISION),
+    "letter+division+tags": (lambda: contest_only(use_tags=True), LETTER_DIVISION_TAGS),
+    "text_svd_meta_gbm+letter+division+tags": (
+        lambda: text_svd_meta_gbm(True, use_division=True, use_tags=True), LETTER_DIVISION_TAGS),
+}
+
+# What the service can serve, from the most to the least informed. Models that need tags
+# are only compared, not served: a new problem has no tags yet.
+SERVED_KINDS: dict[str, frozenset[str]] = {
+    "letter_division": LETTER_DIVISION,
+    "with_letter": LETTER,
+    "text_only": NONE,
 }

@@ -10,6 +10,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -17,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from cfpredict import __version__
+from cfpredict.codeforces import DIVISIONS
 from cfpredict.predict import Predictor
 
 log = logging.getLogger("app")
@@ -25,6 +27,9 @@ STATIC_DIR = Path(__file__).parent / "static"
 MAX_STATEMENT_CHARS = 50_000
 MAX_BATCH = 50
 INDEX_PATTERN = r"^[A-Za-z][0-9]?$"
+Division = Literal[tuple(DIVISIONS)]  # type: ignore[valid-type]
+DIVISION_HELP = ("Round type: " + ", ".join(DIVISIONS) + ". Optional; with the letter it "
+                 "gives the most accurate model (D in Div. 1 is far harder than D in Div. 4).")
 
 
 class PredictRequest(BaseModel):
@@ -37,6 +42,7 @@ class PredictRequest(BaseModel):
         description="Problem letter (A, B, ..., E2). Optional: read from the statement "
                     "header if present; without it a weaker text-only model is used.",
     )
+    division: Division | None = Field(default=None, description=DIVISION_HELP)
 
 
 class PredictResponse(BaseModel):
@@ -46,6 +52,7 @@ class PredictResponse(BaseModel):
     raw: float = Field(description="Unrounded model output.")
     model: str
     used_letter: bool
+    used_division: bool
     expected_error: float = Field(description="Mean absolute error on held-out contests.")
 
 
@@ -54,6 +61,7 @@ class FormRequest(BaseModel):
 
     title: str = Field(default="", max_length=120)
     index: str | None = Field(default=None, pattern=INDEX_PATTERN)
+    division: Division | None = Field(default=None, description=DIVISION_HELP)
     time_limit_s: float = Field(ge=0.25, le=15, description="Time limit in seconds.")
     memory_mb: int = Field(ge=16, le=2048, description="Memory limit in megabytes.")
     legend: str = Field(min_length=30, max_length=20_000, description="The story / task.")
@@ -136,7 +144,7 @@ def model_info(request: Request) -> dict:
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(body: PredictRequest, request: Request) -> PredictResponse:
-    p = _predictor(request).predict(body.statement, body.index)
+    p = _predictor(request).predict(body.statement, body.index, body.division)
     return PredictResponse(**p.__dict__)
 
 
@@ -144,7 +152,8 @@ def predict(body: PredictRequest, request: Request) -> PredictResponse:
 def predict_form(body: FormRequest, request: Request) -> FormResponse:
     predictor = _predictor(request)
     p, signals = predictor.predict_fields(**body.model_dump())
-    kind = "with_letter" if p.used_letter else "text_only"
+    kind = ("letter_division" if p.used_division
+            else "with_letter" if p.used_letter else "text_only")
     interval = predictor.bundle["models"][kind].get("interval") or {}
     return FormResponse(**p.__dict__, signals=signals,
                         coverage=interval.get("test_coverage", interval.get("coverage", 0.8)))
@@ -153,6 +162,7 @@ def predict_form(body: FormRequest, request: Request) -> FormResponse:
 @app.post("/predict/batch", response_model=BatchResponse)
 def predict_batch(body: BatchRequest, request: Request) -> BatchResponse:
     preds = _predictor(request).predict_many(
-        [item.statement for item in body.items], [item.index for item in body.items]
+        [item.statement for item in body.items], [item.index for item in body.items],
+        [item.division for item in body.items],
     )
     return BatchResponse(predictions=[PredictResponse(**p.__dict__) for p in preds])

@@ -18,10 +18,22 @@ const RANKS = [
   [3000, "Legendary Grandmaster", "--gm"],
 ];
 const LETTERS = ["?", "A", "B", "C", "D", "E", "F", "G", "H"];
+// [API value, label, colour]: roughly from the hardest round to the easiest
+const DIVISIONS = [
+  ["", "Don't know", null],
+  ["div1", "Div. 1", "--gm"],
+  ["div1+2", "Div. 1 + 2", "--master"],
+  ["div2", "Div. 2", "--expert"],
+  ["educational", "Educational", "--expert"],
+  ["div3", "Div. 3", "--specialist"],
+  ["div4", "Div. 4", "--pupil"],
+  ["icpc", "ICPC-style", "--cm"],
+];
 const LETTER_COLORS = ["--newbie", "--pupil", "--specialist", "--expert", "--cm", "--master", "--gm", "--gm"];
 
 const EXAMPLE = {
   title: "Balanced Segments",
+  division: "div2",
   index: "D",
   time_limit_s: 2,
   memory_mb: 256,
@@ -56,6 +68,16 @@ LETTERS.forEach((letter, i) => {
     ` aria-label="${letter === "?" ? "Unknown letter" : "Letter " + letter}">` +
     `<span>${letter === "?" ? "Don't know" : letter}</span>`;
   $("#letters").appendChild(label);
+});
+
+DIVISIONS.forEach(([value, label, color], i) => {
+  const el = document.createElement("label");
+  el.className = "chip" + (value ? "" : " unknown") + " wide";
+  if (color) el.style.setProperty("--chip", `var(${color})`);
+  el.innerHTML =
+    `<input type="radio" name="division" value="${value}" ${i === 0 ? "checked" : ""}` +
+    ` aria-label="${label}"><span>${label}</span>`;
+  $("#divisions").appendChild(el);
 });
 
 const bands = $("#bands");
@@ -102,8 +124,8 @@ document.addEventListener("keydown", (e) => {
 $("#example").addEventListener("click", () => {
   for (const [name, value] of Object.entries(EXAMPLE)) {
     const el = form.elements[name];
-    if (name === "index") {
-      form.querySelector(`input[name="index"][value="${value}"]`).checked = true;
+    if (name === "index" || name === "division") {
+      form.querySelector(`input[name="${name}"][value="${value}"]`).checked = true;
     } else if (el.type === "checkbox") {
       el.checked = value;
       el.dispatchEvent(new Event("change"));
@@ -163,6 +185,7 @@ form.addEventListener("submit", async (e) => {
   const payload = {
     title: data.get("title").trim(),
     index: data.get("index") || null,
+    division: data.get("division") || null,
     time_limit_s: Number(data.get("time_limit_s")),
     memory_mb: Number(data.get("memory_mb")),
     interactive: interactive.checked,
@@ -234,9 +257,15 @@ function formatConstraint(log10) {
   return mult > 1 ? `${mult}·${power}` : power;
 }
 
+function divisionLabel(value) {
+  const found = DIVISIONS.find(([v]) => v && v === value);
+  return found ? found[1] : "unknown";
+}
+
 function renderSignals(s, payload) {
   const yes = (v) => (v ? `<b class="yes">yes</b>` : "<b>no</b>");
   const items = [
+    ["Round", `<b>${divisionLabel(payload.division)}</b>`],
     ["Problem letter", payload.index ? `<b>${payload.index}</b>` : "<b>unknown</b>"],
     ["Largest bound", `<b>${formatConstraint(s.max_constraint_log10)}</b>`],
     ["Time limit", `<b>${s.time_limit_s} s</b>`],
@@ -285,7 +314,11 @@ function showResult(r) {
   renderSignals(r.signals, lastPayload);
   $("#model-line").textContent =
     `Model: ${r.model} · average error on unseen contests ±${Math.round(r.expected_error)} ` +
-    (r.used_letter ? "· uses the problem letter" : "· text only (choose a letter for a sharper estimate)");
+    (r.used_division
+      ? "· uses the round and the letter"
+      : r.used_letter
+        ? "· uses the letter (choose the round for a much sharper estimate)"
+        : "· text only (choose the round and the letter for a much sharper estimate)");
 
   if (matchMedia("(max-width: 900px)").matches) $("#result").scrollIntoView({ behavior: "smooth" });
 }

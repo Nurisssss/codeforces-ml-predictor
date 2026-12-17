@@ -47,3 +47,21 @@ def test_predict_fields_returns_signals(predictor, form_payload):
     assert signals["letter_position"] == 3
     assert signals["has_modulo"] == 1
     assert round(signals["max_constraint_log10"], 2) == 5.3
+
+
+def test_letter_and_division_use_the_best_model(predictor, sample_statement):
+    p = predictor.predict(sample_statement, division="div1")
+    assert p.used_division and p.used_letter and p.model == "letter+division"
+
+
+def test_division_without_letter_falls_back_to_text(predictor):
+    body = "You are given a string s. Count its palindromic substrings. " * 3
+    p = predictor.predict(body, division="div1")
+    assert not p.used_division and not p.used_letter
+
+
+def test_division_changes_the_rating(predictor, sample_statement):
+    """The same letter is harder in Div. 1 than in Div. 4."""
+    div1 = predictor.predict(sample_statement, "D", "div1").raw
+    div4 = predictor.predict(sample_statement, "D", "div4").raw
+    assert div1 > div4

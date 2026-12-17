@@ -8,7 +8,7 @@ import pytest
 
 from cfpredict.data import load_dataset
 from cfpredict.features import to_frame
-from cfpredict.models import meta_gbm
+from cfpredict.models import contest_only, meta_gbm
 
 SAMPLE = (
     "C. Sample Problem time limit per test 2 seconds memory limit per test 256 megabytes "
@@ -40,8 +40,10 @@ def form_payload() -> dict:
 @pytest.fixture(scope="session")
 def small_bundle_path(tmp_path_factory):
     df = load_dataset().sample(300, random_state=0)
-    X, y = to_frame(df["text"], df["index"]), df["rating"]
+    X, y = to_frame(df["text"], df["index"], df["division"]), df["rating"]
     bundle = {"version": "test", "trained_at": "now", "n_train": len(df), "models": {
+        "letter_division": {"name": "letter+division", "estimator": contest_only().fit(X, y),
+                            "cv_mae": 0.0, "test_mae": 190.0},
         "with_letter": {"name": "meta_gbm+letter", "estimator": meta_gbm(True).fit(X, y),
                         "cv_mae": 0.0, "test_mae": 300.0,
                         "interval": {"coverage": 0.8, "test_coverage": 0.85, "edges": [1500.0],

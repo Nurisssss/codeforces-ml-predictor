@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT / "problems.csv"
+META_PATH = ROOT / "data" / "problems_meta.csv"   # all rated problems, no statements
 ARTIFACTS_DIR = ROOT / "artifacts"
 MODEL_PATH = ARTIFACTS_DIR / "model.joblib"
 RESULTS_DIR = ROOT / "results"

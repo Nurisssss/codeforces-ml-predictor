@@ -7,30 +7,33 @@ honest range around it. It comes with a **website** and a **REST API** (FastAPI,
 
 ![The website: a problem typed into the form and its predicted rating](docs/screenshot.png)
 
-The best model is off by **~300 rating points** on average on contests it has never seen.
-That is **57% lower error** than always guessing the median, and more than half of its
-predictions are within ±200.
+Given the **round** (Div. 1 … Div. 4) and the **problem letter**, the model is off by
+**~186 rating points** on average on contests it has never seen, and 74% of its predictions
+are within ±200. That is **74% lower error** than always guessing the median. From the
+statement alone, the error is 434.
 
 ## Results
 
 1,959 rated problems from 282 recent contests. The test set is **57 whole contests** held out
 (403 problems). Model selection uses 5-fold cross-validation **grouped by contest** on the
-remaining data.
+remaining data. "Inputs" lists what a model needs besides the statement.
 
-| Model | Uses problem letter | CV MAE | Test MAE | Within ±200 |
-|---|:-:|---:|---:|---:|
-| **Text topics + features, gradient boosting** | yes | **302 ± 24** | **299** | **55%** |
-| Features only, gradient boosting | yes | 317 ± 16 | 320 | 53% |
-| TF-IDF + features, ridge | yes | 325 ± 23 | 330 | 50% |
-| Problem letter only | yes | 362 ± 39 | 346 | 49% |
-| **Text topics + features, gradient boosting** | no | **398 ± 9** | **434** | 43% |
-| Features only, gradient boosting | no | 428 ± 13 | 456 | 40% |
-| TF-IDF + features, ridge | no | 433 ± 12 | 455 | 31% |
-| TF-IDF + random forest (first version of this repo) | no | 504 ± 10 | 483 | 32% |
-| TF-IDF + ridge | no | 542 ± 10 | 554 | 24% |
-| Always predict the median | no | 689 ± 17 | 705 | 18% |
+| Model | Inputs | CV MAE | Test MAE | Within ±200 |
+|---|---|---:|---:|---:|
+| **Blend: round + letter (70%) and text model (30%)** | letter, division | **168 ± 6** | **186** | **74%** |
+| Round + letter only, gradient boosting | letter, division | 169 ± 6 | 193 | 72% |
+| Text topics + features + round + letter | letter, division | 180 ± 9 | 185 | 73% |
+| Text topics + features + round + letter + tags | letter, division, tags | 180 ± 8 | 181 | 74% |
+| **Text topics + features, gradient boosting** | letter | **302 ± 24** | **299** | 55% |
+| Problem letter only | letter | 362 ± 39 | 346 | 49% |
+| **Text topics + features, gradient boosting** | – | **398 ± 9** | **434** | 43% |
+| TF-IDF + random forest (first version of this repo) | – | 504 ± 10 | 483 | 32% |
+| TF-IDF + ridge | – | 542 ± 10 | 554 | 24% |
+| Always predict the median | – | 689 ± 17 | 705 | 18% |
 
-MAE = mean absolute error in rating points. Full numbers: [`results/RESULTS.md`](results/RESULTS.md).
+MAE = mean absolute error in rating points. All 16 models: [`results/RESULTS.md`](results/RESULTS.md).
+The service uses the best model for whatever the user knows: round + letter, letter only,
+or the statement alone.
 
 ### What I learned
 
@@ -38,20 +41,32 @@ MAE = mean absolute error in rating points. Full numbers: [`results/RESULTS.md`]
    row split. Easy/Hard versions of one problem (E1/E2) share almost the whole statement,
    so one copy often landed in train and the other in test. Splitting **by contest** gives
    the same model **483**. All numbers above use the contest split.
-2. **The problem letter is the strongest single signal.** "Problem D" alone (MAE 346)
-   beats every text-only model, so the letter is used when it is known. Without it, the
-   API falls back to a text-only model.
-3. **Domain features beat raw words.** Features a competitive programmer reads first
-   (largest constraint such as `2·10^5` → 5.3, time and memory limits, "modulo 998244353",
-   interactive or not, statement length, number of formulas) did better than TF-IDF alone
-   (456 vs 554). Combining them with 100 latent topics of the text did best.
-4. **Small corpora need simple text models.** Word2Vec trained on 2k statements gave
-   MAE 550. TF-IDF, compressed with SVD, works better at this size.
+2. **The letter only means something together with the round.** Problem D averages
+   **2689** in Div. 1, 1943 in Div. 2, 1300 in Div. 3 and **1100** in Div. 4. Adding the
+   round to the letter cut the error from 346 to 193. Once both are known, the statement
+   adds little: blending in a text model (30% weight) helps only slightly.
+3. **Recent data beats more data.** The round + letter model can be trained on all 11k rated
+   problems, since it needs no statements. Training on everything since 2014 gave MAE 215;
+   only contests since 2024 gave 192. Older rounds had fewer problems and ratings drift,
+   so old data adds noise. See [`results/MORE_DATA.md`](results/MORE_DATA.md).
+4. **Tags did not help.** Codeforces tags ("dp", "graphs") improved nothing once the round and
+   letter were known (CV 174 vs 169). A new problem has no tags anyway, so tag models are
+   compared but not served.
+5. **Domain features beat raw words.** Without round and letter, features a competitive
+   programmer reads first did better than TF-IDF alone (456 vs 554):
+   - the largest constraint (`2·10^5` → 5.3)
+   - time and memory limits
+   - "modulo 998244353"
+   - interactive or not
+   - statement length and number of formulas
+
+   Adding 100 latent topics of the text did best (434).
 
 ## The website
 
 Run the app (see below) and open **http://localhost:8000**. Fill in the problem field by field:
-- the letter in the contest (optional, but it is the strongest hint)
+- the round (Div. 1 … Div. 4, Educational, ICPC-style) and the letter: optional, but
+  together they are by far the strongest hint
 - time and memory limits, and whether the problem is interactive
 - the legend, input format, output format and notes
 
@@ -68,7 +83,8 @@ The result shows:
 gets a prediction from a model that never saw its contest. The spread of those errors,
 measured separately for easy, medium and hard predictions, gives the range (split
 conformal prediction). Checked on the 57 held-out contests, the 80% range contained the
-true rating for **87%** of problems with the letter model and **81%** with the text-only one.
+true rating for **87%** of problems with the round + letter model, 87% with the letter
+model and 81% with the text-only one.
 
 ## Quick start
 
@@ -100,14 +116,17 @@ Then open http://localhost:8000 for the website, or http://localhost:8000/docs f
 
 ```bash
 curl -X POST localhost:8000/predict -H 'Content-Type: application/json' \
-  -d '{"statement": "You are given an array of n integers ... Input ... Output ...", "index": "C"}'
+  -d '{"statement": "You are given an array of n integers ... Input ... Output ...",
+       "index": "C", "division": "div2"}'
 ```
 ```json
-{"rating": 1500, "low": 1000, "high": 2100, "raw": 1536.9,
- "model": "text_svd_meta_gbm+letter", "used_letter": true, "expected_error": 298.5}
+{"rating": 1400, "low": 1100, "high": 1700, "raw": 1413.2, "model": "blend+letter+division",
+ "used_letter": true, "used_division": true, "expected_error": 185.9}
 ```
 
-- `index` is optional. If you paste the full page text, the letter is read from the header.
+- `index` and `division` are optional. If you paste the full page text, the letter is read
+  from the header. `division` is one of `div1`, `div1+2`, `div2`, `educational`, `div3`,
+  `div4`, `icpc` or `other`.
 - Input is validated: the statement must be 50–50,000 characters and the letter must look
   like `A`, `C` or `E2`. Invalid input returns `422`.
 - If no model is trained, `/health` still answers and `/predict` returns `503`.
@@ -116,35 +135,40 @@ curl -X POST localhost:8000/predict -H 'Content-Type: application/json' \
 ### Command line
 
 ```bash
-python -m cfpredict.predict statement.txt --index D
+python -m cfpredict.predict statement.txt --index D --division div2
 python -m cfpredict.data           # dataset summary
 ```
 
 ### Collecting fresh data
 
 ```bash
-python scripts/scrape.py --limit 3000 --out problems.csv
+python scripts/add_metadata.py            # round + tags for problems.csv, all problems' metadata
+python scripts/more_data_experiment.py    # the "more data" experiment
+python scripts/scrape.py --limit 3000 --out problems.csv   # statements: run on your own computer
 ```
 
-The scraper uses the official Codeforces API for metadata and tags, and the problem pages
-for statements. It retries with backoff, waits 1.5 s between requests and saves its progress,
-so an interrupted run resumes where it stopped.
+`add_metadata.py` uses only the official Codeforces API, so it works anywhere. The scraper
+also downloads the problem pages. Those are behind Cloudflare's bot check, which blocks most
+cloud servers, so run it on your own machine. It retries with backoff, waits 1.5 s between
+requests and saves its progress, so an interrupted run resumes where it stopped.
 
 ## Project structure
 
 ```
 cfpredict/
+  codeforces.py Codeforces API client; round type from the contest name (Div. 1 ... ICPC)
   text.py       parse a raw statement: header, limits, legend / input / output / examples / note
   data.py       load and clean the CSV, split by contest
-  features.py   statement → model input; hand-made features (constraints, limits, modulo, ...)
+  features.py   statement → model input; hand-made features (letter, round, constraints, ...)
   models.py     all compared models as sklearn pipelines
   train.py      cross-validation, held-out evaluation, results table, saving the best models
   interval.py   prediction ranges from out-of-fold errors (split conformal)
   predict.py    Predictor: loads the bundle, picks the letter or text-only model
 app/main.py     FastAPI service
 app/static/     the website (plain HTML, CSS and JavaScript, no build step)
-scripts/        scraper
-tests/          pytest: parsing, features, splitting, ranges, predictor, API
+scripts/        scraper, metadata download, more-data experiment
+data/           metadata of all ~11k rated problems (no statements)
+tests/          pytest: parsing, round detection, features, splitting, ranges, predictor, API
 results/        experiment results (regenerated by cfpredict.train)
 ```
 
@@ -163,10 +187,10 @@ CI (GitHub Actions) runs the linter and tests, then builds the Docker image and 
 
 - The data covers 282 recent contests. Ratings of very hard problems (3000+) are rare, so
   they are predicted worst.
-- The letter means different things in Div. 1 and Div. 2 rounds, and the dataset does not
-  record the division yet. That is the next feature to add.
-- Codeforces ratings come from how many contestants solved a problem. The statement alone
-  cannot capture everything, so ±300 is close to what text can explain.
+- Rounds that fit no category (Kotlin Heroes, April Fools, ...) are grouped as "other",
+  where the letter tells little.
+- Codeforces ratings come from how many contestants solved a problem. That depends on the
+  round's other problems too, so some error always remains.
 
 ## History
 
@@ -179,3 +203,4 @@ CI (GitHub Actions) runs the linter and tests, then builds the Docker image and 
 | 2026-12 | Statement parser, domain features, gradient boosting, text only | 434 |
 | 2026-12 | + problem letter | **299** |
 | 2026-12 | Website with structured input and calibrated 80% ranges | 299 |
+| 2026-12 | + round type (Div. 1 … Div. 4) from the contest name, blended with the text model | **186** |

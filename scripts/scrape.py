@@ -1,5 +1,8 @@
-"""Download rated Codeforces problems (metadata from the official API, statements from
-the problem pages) into a CSV.
+"""Download rated Codeforces problems (metadata, division and tags from the official API,
+statements from the problem pages) into a CSV.
+
+Problem pages are behind Cloudflare's bot check, which blocks most cloud servers: run this
+on your own computer. scripts/add_metadata.py needs only the API and works anywhere.
 
 Resumable: problems already in the output file are skipped, and progress is saved every
 ``--save-every`` problems, so an interrupted run can simply be started again.
@@ -11,54 +14,21 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 import time
 from pathlib import Path
 
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
-API_URL = "https://codeforces.com/api/problemset.problems"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from cfpredict.codeforces import fetch_rated_problems, make_session  # noqa: E402
+
 PROBLEM_URL = "https://codeforces.com/problemset/problem/{contest_id}/{index}"
-COLUMNS = ["contestId", "index", "name", "rating", "tags", "solvedCount", "text"]
+COLUMNS = ["contestId", "index", "name", "rating", "contestName", "division", "tags", "text"]
 
 log = logging.getLogger("scrape")
-
-
-def make_session() -> requests.Session:
-    """HTTP session that retries on 429 / 5xx with exponential backoff."""
-    session = requests.Session()
-    retry = Retry(total=5, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))
-    session.mount("https://", HTTPAdapter(max_retries=retry))
-    session.headers["User-Agent"] = "cf-difficulty-research/0.2 (educational project)"
-    return session
-
-
-def fetch_rated_problems(session: requests.Session) -> list[dict]:
-    """All problems that have a rating, newest contest first, with tags and solve counts."""
-    payload = session.get(API_URL, timeout=30).json()
-    if payload.get("status") != "OK":
-        raise RuntimeError(f"Codeforces API error: {payload.get('comment')}")
-
-    solved = {
-        (s["contestId"], s["index"]): s.get("solvedCount", 0)
-        for s in payload["result"]["problemStatistics"]
-    }
-    problems = []
-    for p in payload["result"]["problems"]:
-        if "rating" not in p or "contestId" not in p:
-            continue
-        problems.append({
-            "contestId": p["contestId"],
-            "index": p["index"],
-            "name": p["name"],
-            "rating": p["rating"],
-            "tags": ";".join(p.get("tags", [])),
-            "solvedCount": solved.get((p["contestId"], p["index"]), 0),
-        })
-    return problems
 
 
 def fetch_statement(session: requests.Session, contest_id: int, index: str) -> str | None:

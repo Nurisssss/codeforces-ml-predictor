@@ -1,11 +1,17 @@
-model,uses_letter,cv_mae,cv_mae_std,test_mae,test_rmse,test_within_200,seconds
-text_svd_meta_gbm+letter,True,304.5662,27.3411,307.2089,420.2713,0.5285,20.0803
-meta_gbm+letter,True,317.4286,15.8058,319.8861,451.5361,0.5261,3.6689
-text_meta_ridge+letter,True,325.3829,22.7619,329.8806,442.4923,0.5012,7.9928
-letter_only,True,361.9141,39.2482,346.0517,468.6058,0.4938,0.2899
-text_svd_meta_gbm,False,396.5905,9.539,430.5513,577.2875,0.4318,39.7409
-meta_gbm,False,428.1039,13.0621,456.3107,606.288,0.3995,5.058
-text_meta_ridge,False,433.46,11.7922,454.7906,568.4156,0.3127,12.194
-tfidf_rf,False,504.3399,9.9509,483.517,600.1709,0.33,319.7099
-tfidf_ridge,False,542.3768,10.1297,553.3636,666.8931,0.2407,10.1862
-median_baseline,False,688.7701,16.7132,704.7146,825.1927,0.1787,0.0151
+model,inputs,cv_mae,cv_mae_std,test_mae,test_rmse,test_within_200,seconds
+blend+letter+division,"letter, division",168.3359,5.5636,185.9134,276.6573,0.737,15.1033
+letter+division,"letter, division",168.5847,5.6036,192.5295,288.3148,0.7196,0.9608
+letter+division+tags,"letter, division, tags",174.2353,7.4318,189.398,286.2328,0.7246,1.7661
+meta_gbm+letter+division,"letter, division",175.0448,11.063,190.5096,288.8255,0.7122,2.454
+text_svd_meta_gbm+letter+division+tags,"letter, division, tags",179.6688,8.3013,180.8386,268.4004,0.7444,14.8502
+text_svd_meta_gbm+letter+division,"letter, division",179.8046,8.8299,184.6219,271.0928,0.7345,13.5906
+text_svd_meta_gbm+letter,letter,302.3946,23.5001,298.5195,407.174,0.5533,13.624
+meta_gbm+letter,letter,317.4286,15.8058,319.8861,451.5361,0.5261,2.1233
+text_meta_ridge+letter,letter,325.3506,22.7726,329.9159,442.622,0.5012,6.0863
+letter_only,letter,361.9141,39.2482,346.0517,468.6058,0.4938,0.1208
+text_svd_meta_gbm,-,398.4119,8.7645,433.8138,580.2774,0.4268,14.3809
+meta_gbm,-,428.1039,13.0621,456.3107,606.288,0.3995,2.1656
+text_meta_ridge,-,433.4932,11.8499,455.0848,568.6457,0.3102,5.6968
+tfidf_rf,-,503.5668,9.7925,483.3648,598.714,0.3176,234.6207
+tfidf_ridge,-,542.2996,9.9902,553.6049,666.9807,0.2432,4.6524
+median_baseline,-,688.7701,16.7132,704.7146,825.1927,0.1787,0.0084

@@ -21,7 +21,7 @@ from .config import ARTIFACTS_DIR, MAX_RATING, MIN_RATING, MODEL_PATH, N_FOLDS, 
 from .data import load_dataset, train_test_split_grouped
 from .features import to_frame
 from .interval import empirical_coverage, fit_interval, out_of_fold_predictions
-from .models import MODELS
+from .models import MODELS, SERVED_KINDS
 
 
 def clip_rating(pred) -> np.ndarray:
@@ -49,7 +49,13 @@ def cross_validate(factory, X: pd.DataFrame, y: pd.Series, groups: pd.Series) ->
 
 
 def build_xy(df: pd.DataFrame):
-    return to_frame(df["text"], df["index"]), df["rating"], df["group"]
+    X = to_frame(df["text"], df["index"], df["division"], df["tags"])
+    return X, df["rating"], df["group"]
+
+
+def describe_inputs(inputs: frozenset[str]) -> str:
+    order = ["letter", "division", "tags"]
+    return ", ".join(i for i in order if i in inputs) or "-"
 
 
 def run(model_names: list[str], save: bool = True) -> pd.DataFrame:
@@ -62,20 +68,20 @@ def run(model_names: list[str], save: bool = True) -> pd.DataFrame:
 
     rows, fitted = [], {}
     for name in model_names:
-        factory, needs_index = MODELS[name]
+        factory, inputs = MODELS[name]
         start = time.perf_counter()
         cv = cross_validate(factory, X_train, y_train, g_train)
         model = factory().fit(X_train, y_train)
         test = metrics(y_test, model.predict(X_test))
         fitted[name] = model
         rows.append({
-            "model": name, "uses_letter": needs_index,
+            "model": name, "inputs": describe_inputs(inputs),
             "cv_mae": np.mean(cv), "cv_mae_std": np.std(cv),
             "test_mae": test["mae"], "test_rmse": test["rmse"],
             "test_within_200": test["within_200"],
             "seconds": time.perf_counter() - start,
         })
-        print(f"{name:24s} CV MAE {np.mean(cv):6.1f} ± {np.std(cv):4.1f} | "
+        print(f"{name:40s} CV MAE {np.mean(cv):6.1f} ± {np.std(cv):4.1f} | "
               f"test MAE {test['mae']:6.1f} | within ±200: {test['within_200']:.0%}")
 
     results = pd.DataFrame(rows).sort_values("cv_mae").reset_index(drop=True)
@@ -92,19 +98,19 @@ def _write_results(results: pd.DataFrame, n_train: int, n_test: int) -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     results.round(4).to_csv(RESULTS_DIR / "results.csv", index=False)
     table = results.assign(
-        uses_letter=results["uses_letter"].map({True: "yes", False: "no"}),
         cv_mae=results.apply(lambda r: f"{r.cv_mae:.0f} ± {r.cv_mae_std:.0f}", axis=1),
         test_mae=results["test_mae"].map("{:.0f}".format),
         test_rmse=results["test_rmse"].map("{:.0f}".format),
         test_within_200=results["test_within_200"].map("{:.0%}".format),
-    )[["model", "uses_letter", "cv_mae", "test_mae", "test_rmse", "test_within_200"]]
+    )[["model", "inputs", "cv_mae", "test_mae", "test_rmse", "test_within_200"]]
     header = "| " + " | ".join(table.columns) + " |\n|" + "---|" * len(table.columns) + "\n"
     body = "\n".join("| " + " | ".join(map(str, r)) + " |" for r in table.itertuples(index=False))
     (RESULTS_DIR / "RESULTS.md").write_text(
         f"# Results\n\nTrain: {n_train} problems, held-out test: {n_test} problems "
         f"(split by contest). CV: {N_FOLDS}-fold GroupKFold by contest on the train set.\n"
         "MAE and RMSE are in rating points; `within_200` is the share of predictions, "
-        "rounded to 100, that are at most 200 points off.\n\n" + header + body + "\n"
+        "rounded to 100, that are at most 200 points off. `inputs` lists what a model needs "
+        "besides the statement.\n\n" + header + body + "\n"
     )
     print(f"\nwrote {RESULTS_DIR / 'RESULTS.md'}")
 
@@ -119,8 +125,8 @@ def _save_best(results: pd.DataFrame, df: pd.DataFrame,
     real = results[results["model"] != "median_baseline"]
     bundle = {"version": __version__, "trained_at": dt.datetime.now(dt.UTC).isoformat(),
               "n_train": len(df), "models": {}}
-    for kind, uses_letter in (("with_letter", True), ("text_only", False)):
-        candidates = real[real["uses_letter"] == uses_letter]
+    for kind, inputs in SERVED_KINDS.items():
+        candidates = real[real["inputs"] == describe_inputs(inputs)]
         if candidates.empty:
             continue
         best = candidates.iloc[0]
