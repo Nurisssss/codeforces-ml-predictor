@@ -17,8 +17,13 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from .codeforces import DIVISIONS, TAGS
 from .text import count_formulas, max_constraint_log10, normalize_user_text, parse_statement
 
+TOPIC_COLUMNS = [f"topic_{i}" for i in range(100)]
 FRAME_COLUMNS = ["body", "title", "index", "division", "tags", "time_limit_s", "memory_mb",
-                 "interactive", "n_formulas"]
+                 "interactive", "n_formulas", "contest_id", "text_score", *TOPIC_COLUMNS]
+# contest_id, text_score and the topics are context, not read from the statement: training
+# sets the real contest id and the text features (cfpredict.text_features); the predictor
+# sets the newest contest id ("rate it as of today") and the text features. Left empty
+# (NaN) by to_frame and from_fields.
 
 _MOD_RE = re.compile(r"998\s*244\s*353|10\s*\^\s*\{?9\}?\s*\+\s*7|modulo", re.IGNORECASE)
 _VERSION_RE = re.compile(r"\((?:easy|hard)\s+version\)|version\s+\d", re.IGNORECASE)
@@ -65,6 +70,8 @@ def to_frame(texts: Iterable[str], indexes: Iterable[str | None] | None = None,
             "memory_mb": st.memory_mb,
             "interactive": st.interactive,
             "n_formulas": raw.count("$$$") // 2,
+            "contest_id": math.nan,
+            "text_score": math.nan,
         })
     return pd.DataFrame(rows, columns=FRAME_COLUMNS)
 
@@ -85,6 +92,8 @@ def from_fields(*, legend: str, input_spec: str, output_spec: str, note: str = "
         "memory_mb": math.nan if memory_mb is None else float(memory_mb),
         "interactive": bool(interactive),
         "n_formulas": sum(count_formulas(p or "") for p in parts),
+        "contest_id": math.nan,
+        "text_score": math.nan,
     }], columns=FRAME_COLUMNS)
 
 
@@ -115,14 +124,21 @@ class MetaFeatures(BaseEstimator, TransformerMixin):
                   "D in Div. 1" and "D in Div. 4" are very different problems.
     use_tags:     the Codeforces tags (dp, graphs, ...), multi-hot.
     statement:    the features read from the statement text (limits, constraints, ...).
+    use_date:     the contest id, i.e. when the problem was set: ratings drift over years.
+    use_text_score: the rating guess of the linear text model (cfpredict.text_features).
+    use_topics:   100 latent topics of the statement (cfpredict.text_features).
     """
 
     def __init__(self, use_index: bool = True, use_division: bool = False,
-                 use_tags: bool = False, statement: bool = True):
+                 use_tags: bool = False, statement: bool = True, use_date: bool = False,
+                 use_text_score: bool = False, use_topics: bool = False):
         self.use_index = use_index
         self.use_division = use_division
         self.use_tags = use_tags
         self.statement = statement
+        self.use_date = use_date
+        self.use_text_score = use_text_score
+        self.use_topics = use_topics
 
     def fit(self, X, y=None):
         return self
@@ -138,6 +154,12 @@ class MetaFeatures(BaseEstimator, TransformerMixin):
                 "time_limit_s", "log_memory_mb", "interactive", "max_constraint_log10",
                 "log_body_words", "log_formulas", "has_modulo", "is_version", "multi_test",
             ]
+        if self.use_date:
+            names.append("contest_id")
+        if self.use_text_score:
+            names.append("text_score")
+        if self.use_topics:
+            names += TOPIC_COLUMNS
         return np.array(names)
 
     def transform(self, X: pd.DataFrame):
@@ -166,4 +188,10 @@ class MetaFeatures(BaseEstimator, TransformerMixin):
                 "is_version": X["title"].fillna("").str.contains(_VERSION_RE).astype(float),
                 "multi_test": body.str.contains("number of test cases", case=False).astype(float),
             })
+        if self.use_date:
+            cols["contest_id"] = X["contest_id"].astype(float)
+        if self.use_text_score:
+            cols["text_score"] = X["text_score"].astype(float)
+        if self.use_topics:
+            cols.update({c: X[c].astype(float) for c in TOPIC_COLUMNS})
         return pd.DataFrame(cols, index=X.index).to_numpy(dtype=float)

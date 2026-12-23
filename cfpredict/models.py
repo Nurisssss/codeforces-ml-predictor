@@ -8,11 +8,7 @@ from collections.abc import Callable
 from sklearn.compose import ColumnTransformer
 from sklearn.decomposition import TruncatedSVD
 from sklearn.dummy import DummyRegressor
-from sklearn.ensemble import (
-    HistGradientBoostingRegressor,
-    RandomForestRegressor,
-    VotingRegressor,
-)
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
@@ -53,10 +49,12 @@ def letter_only() -> Pipeline:
 
 
 def tfidf_rf() -> Pipeline:
-    """The original model of this repo: TF-IDF + random forest."""
+    """The original model of this repo: TF-IDF + random forest. Each split tries
+    sqrt(5000) ~ 70 words: trying all 5,000 took hours on 11k statements."""
     return Pipeline([
         ("text", ColumnTransformer([("tfidf", _tfidf(5000), "body")])),
-        ("rf", RandomForestRegressor(n_estimators=300, n_jobs=-1, random_state=RANDOM_STATE)),
+        ("rf", RandomForestRegressor(n_estimators=300, max_features="sqrt", n_jobs=-1,
+                                     random_state=RANDOM_STATE)),
     ])
 
 
@@ -88,12 +86,25 @@ def _gbm(max_leaf_nodes: int = 15, max_iter: int = 300, learning_rate: float = 0
 
 
 def contest_only(use_tags: bool = False, use_index: bool = True,
-                 use_division: bool = True) -> Pipeline:
+                 use_division: bool = True, use_date: bool = False) -> Pipeline:
     """Letter and division (and optionally tags), no statement at all."""
     return Pipeline([
         ("meta", MetaFeatures(use_index=use_index, use_division=use_division,
-                              use_tags=use_tags, statement=False)),
+                              use_tags=use_tags, statement=False, use_date=use_date)),
         ("gbm", _gbm()),
+    ])
+
+
+def stacked_gbm(use_index: bool, use_division: bool = False, use_tags: bool = False
+                ) -> Pipeline:
+    """Gradient boosting on the hand-made features, the contest date, the text score (a
+    ridge model on all words) and 100 text topics, see cfpredict.text_features. Needs the
+    frame's context columns filled in."""
+    return Pipeline([
+        ("meta", MetaFeatures(use_index=use_index, use_division=use_division,
+                              use_tags=use_tags, use_date=True, use_text_score=True,
+                              use_topics=True)),
+        ("gbm", _gbm(max_iter=400, learning_rate=0.04)),
     ])
 
 
@@ -120,14 +131,11 @@ def text_svd_meta_gbm(use_index: bool, use_division: bool = False,
     ])
 
 
-def blend_letter_division(text_weight: float = 0.3) -> VotingRegressor:
-    """Weighted average of the round+letter model and the text-aware one. Once the round
-    and letter are known the statement adds little, but a small share of it helps a bit
-    (weight chosen by cross-validation on the train set: 0.3)."""
-    return VotingRegressor(
-        [("contest", contest_only()), ("text", text_svd_meta_gbm(True, use_division=True))],
-        weights=[1 - text_weight, text_weight],
-    )
+def fit_weighted(model, X, y, sample_weight):
+    """Fit with per-row weights (for a pipeline, passed to its last step)."""
+    if isinstance(model, Pipeline):
+        return model.fit(X, y, **{f"{model.steps[-1][0]}__sample_weight": sample_weight})
+    return model.fit(X, y, sample_weight=sample_weight)
 
 
 NONE: frozenset[str] = frozenset()
@@ -151,8 +159,12 @@ MODELS: dict[str, tuple[Callable[[], object], frozenset[str]]] = {
     "meta_gbm+letter+division": (lambda: meta_gbm(True, use_division=True), LETTER_DIVISION),
     "text_svd_meta_gbm+letter+division": (
         lambda: text_svd_meta_gbm(True, use_division=True), LETTER_DIVISION),
-    "blend+letter+division": (blend_letter_division, LETTER_DIVISION),
     "letter+division+tags": (lambda: contest_only(use_tags=True), LETTER_DIVISION_TAGS),
     "text_svd_meta_gbm+letter+division+tags": (
         lambda: text_svd_meta_gbm(True, use_division=True, use_tags=True), LETTER_DIVISION_TAGS),
+    "stacked_gbm": (lambda: stacked_gbm(use_index=False), NONE),
+    "stacked_gbm+letter": (lambda: stacked_gbm(use_index=True), LETTER),
+    "stacked_gbm+letter+division": (
+        lambda: stacked_gbm(True, use_division=True), LETTER_DIVISION),
+    "letter+division+date": (lambda: contest_only(use_date=True), LETTER_DIVISION),
 }

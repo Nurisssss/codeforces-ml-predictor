@@ -1,17 +1,20 @@
 model,inputs,cv_mae,cv_mae_std,test_mae,test_rmse,test_within_200,seconds
-blend+letter+division,"letter, division",168.5752,5.6821,186.8513,277.5992,0.7395,31.5074
-letter+division,"letter, division",168.5847,5.6036,192.5295,288.3148,0.7196,2.1115
-letter+division+tags,"letter, division, tags",174.2353,7.4318,189.398,286.2328,0.7246,2.9614
-meta_gbm+letter+division,"letter, division",175.0448,11.063,190.5096,288.8255,0.7122,4.6389
-text_svd_meta_gbm+letter+division+tags,"letter, division, tags",178.905,7.7626,184.1627,275.1877,0.7469,263.8963
-text_svd_meta_gbm+letter+division,"letter, division",180.8119,8.1001,185.9491,275.8735,0.7295,28.3516
-text_svd_meta_gbm+letter,letter,304.5662,27.3411,307.2089,420.2713,0.5285,28.3055
-meta_gbm+letter,letter,317.4286,15.8058,319.8861,451.5361,0.5261,4.3081
-text_meta_ridge+letter,letter,325.3829,22.7619,329.8806,442.4923,0.5012,9.5924
-letter_only,letter,361.9141,39.2482,346.0517,468.6058,0.4938,0.3863
-text_svd_meta_gbm,-,396.5905,9.539,430.5513,577.2875,0.4318,32.3086
-meta_gbm,-,428.1039,13.0621,456.3107,606.288,0.3995,4.3218
-text_meta_ridge,-,433.46,11.7922,454.7906,568.4156,0.3127,9.2432
-tfidf_rf,-,504.3399,9.9509,483.517,600.1709,0.33,327.2105
-tfidf_ridge,-,542.3768,10.1297,553.3636,666.8931,0.2407,7.5766
-median_baseline,-,688.7701,16.7132,704.7146,825.1927,0.1787,0.0568
+meta_gbm+letter+division,"letter, division",170.3914,13.287,166.0292,247.246,0.7737,17.1238
+stacked_gbm+letter+division,"letter, division",170.4206,9.5037,178.1275,254.4259,0.7372,23.9395
+letter+division+date,"letter, division",171.6798,13.1463,175.8341,266.0487,0.7713,1.824
+text_svd_meta_gbm+letter+division+tags,"letter, division, tags",172.5998,9.728,168.0916,244.0682,0.764,103.8805
+letter+division+tags,"letter, division, tags",174.2886,13.0646,174.2299,252.5619,0.7786,3.0468
+text_svd_meta_gbm+letter+division,"letter, division",174.9421,10.2289,170.0373,246.4566,0.7518,101.6785
+letter+division,"letter, division",177.0907,13.2136,173.0964,257.9484,0.7762,1.5918
+stacked_gbm+letter,letter,286.7344,20.1397,279.3678,375.2784,0.5645,23.9087
+text_svd_meta_gbm+letter,letter,299.5914,20.1014,271.6712,371.5006,0.5766,96.2541
+meta_gbm+letter,letter,314.9727,28.4411,305.8445,409.8911,0.5109,16.232
+text_meta_ridge+letter,letter,320.5799,25.7906,320.1349,411.3118,0.472,74.0121
+letter_only,letter,377.7892,24.3574,306.8627,413.8989,0.5596,0.5879
+stacked_gbm,-,382.8485,17.81,390.7664,516.5102,0.4258,23.2722
+text_svd_meta_gbm,-,400.344,18.5863,404.6373,530.7985,0.4112,98.7068
+text_meta_ridge,-,421.7048,22.933,441.045,553.9274,0.3406,60.0442
+meta_gbm,-,423.0724,18.2147,447.049,588.0223,0.3747,18.5374
+tfidf_rf,-,498.1111,9.3402,483.197,601.5868,0.2993,200.4973
+tfidf_ridge,-,505.6825,17.8548,502.3916,609.3065,0.2628,54.787
+median_baseline,-,691.6074,11.7946,689.5377,807.3868,0.1825,0.0682

@@ -1,14 +1,14 @@
 # Served models
 
-One specialist per combination of known inputs, chosen by cross-validation (grouped by contest) among a statement model, a metadata-only model and blends of the two. Test = the held-out contests.
+One specialist per combination of known inputs, chosen by cross-validation on recent contests among a statement model, a metadata-only model and blends of the two. Test = the held-out recent contests.
 
-| Known besides the statement | Served model | CV MAE | Test MAE | Within ±200 | 80% range coverage (test) |
+| Known besides the statement | Served model | CV MAE | Test MAE | Within Â±200 | 80% range coverage (test) |
 |---|---|---:|---:|---:|---:|
-| nothing | statement | 397 | 431 | 43% | 81% |
-| letter | statement | 305 | 307 | 53% | 85% |
-| division | statement | 374 | 419 | 43% | 83% |
-| tags | statement | 382 | 427 | 42% | 83% |
-| letter + division | blend 30% statement | 169 | 187 | 74% | 87% |
-| letter + tags | blend 70% statement | 297 | 288 | 58% | 88% |
-| division + tags | blend 70% statement | 356 | 387 | 41% | 87% |
-| letter + division + tags | blend 30% statement | 172 | 182 | 74% | 87% |
+| nothing | statement | 383 | 391 | 43% | 86% |
+| letter | statement | 287 | 279 | 56% | 87% |
+| division | statement | 360 | 365 | 46% | 86% |
+| tags | statement | 361 | 366 | 46% | 85% |
+| letter + division | blend 50% statement | 166 | 172 | 78% | 90% |
+| letter + tags | statement | 278 | 262 | 60% | 85% |
+| division + tags | statement | 342 | 349 | 46% | 85% |
+| letter + division + tags | blend 50% statement | 165 | 172 | 77% | 90% |

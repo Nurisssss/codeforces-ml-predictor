@@ -10,7 +10,7 @@ COPY cfpredict ./cfpredict
 COPY app ./app
 COPY problems.csv .
 
-# Train the two served models at build time so the image is self-contained.
+# Train the eight served models at build time (~5 min) so the image is self-contained.
 RUN python -m cfpredict.train --serve-only
 
 RUN useradd --create-home appuser

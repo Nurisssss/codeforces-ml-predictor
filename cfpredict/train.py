@@ -13,14 +13,23 @@ import time
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import GroupKFold
 
 from . import __version__
-from .config import ARTIFACTS_DIR, MAX_RATING, MIN_RATING, MODEL_PATH, N_FOLDS, RESULTS_DIR
-from .data import load_dataset, train_test_split_grouped
+from .config import (
+    ARTIFACTS_DIR,
+    HALF_LIFE,
+    MAX_RATING,
+    MIN_RATING,
+    MODEL_PATH,
+    N_FOLDS,
+    RECENT_FROM,
+    RESULTS_DIR,
+)
+from .data import load_dataset, recency_weights, recent_folds, train_test_split_grouped
 from .features import to_frame
-from .models import MODELS
+from .models import MODELS, fit_weighted
 from .scenarios import SCENARIOS, scenario_key, select_and_fit
+from .text_features import TextFeatures
 
 
 def clip_rating(pred) -> np.ndarray:
@@ -38,18 +47,39 @@ def metrics(y_true, y_pred) -> dict[str, float]:
     }
 
 
+def fit_model(factory, X: pd.DataFrame, y: pd.Series):
+    """A fresh model trained with recency weights (recent contests count more)."""
+    return fit_weighted(factory(), X, y, recency_weights(X["contest_id"]))
+
+
 def cross_validate(factory, X: pd.DataFrame, y: pd.Series, groups: pd.Series) -> list[float]:
-    """MAE on each fold; folds never split a contest."""
+    """MAE on each fold. Validation folds are recent contests, never split (see
+    data.recent_folds); older contests are always in training."""
+    frame = pd.DataFrame({"contestId": X["contest_id"].to_numpy(), "group": groups.to_numpy()})
     scores = []
-    for train_idx, val_idx in GroupKFold(n_splits=N_FOLDS).split(X, y, groups):
-        model = factory().fit(X.iloc[train_idx], y.iloc[train_idx])
+    for train_idx, val_idx in recent_folds(frame):
+        model = fit_model(factory, X.iloc[train_idx], y.iloc[train_idx])
         scores.append(metrics(y.iloc[val_idx], model.predict(X.iloc[val_idx]))["mae"])
     return scores
 
 
 def build_xy(df: pd.DataFrame):
+    """Model input frame with the real contest ids (text features are left empty)."""
     X = to_frame(df["text"], df["index"], df["division"], df["tags"])
+    X["contest_id"] = df["contestId"].astype(float).to_numpy()
     return X, df["rating"], df["group"]
+
+
+def build_xy_scored(train_df: pd.DataFrame, other_df: pd.DataFrame | None = None):
+    """Frames with the text features filled in (cfpredict.text_features), fitted on the
+    training rows; their text score is out-of-fold. Also returns the fitted TextFeatures."""
+    X, y, g = build_xy(train_df)
+    text = TextFeatures().fit(X["body"], y, g)
+    X = text.add_to(X, oof=True)
+    if other_df is None:
+        return text, (X, y, g)
+    X_o, y_o, g_o = build_xy(other_df)
+    return text, (X, y, g), (text.add_to(X_o), y_o, g_o)
 
 
 def describe_inputs(inputs: frozenset[str]) -> str:
@@ -64,17 +94,16 @@ def run(model_names: list[str], save: bool = True) -> pd.DataFrame | None:
         if save:
             _save_scenarios(df, train_df, test_df)
         return None
-    X_train, y_train, g_train = build_xy(train_df)
-    X_test, y_test, _ = build_xy(test_df)
+    _, (X_train, y_train, g_train), (X_test, y_test, _) = build_xy_scored(train_df, test_df)
     print(f"train: {len(train_df)} problems, test: {len(test_df)} problems "
-          f"(split by contest, {test_df['group'].nunique()} contests held out)\n")
+          f"(split by contest, {test_df['group'].nunique()} recent contests held out)\n")
 
     rows, fitted = [], {}
     for name in model_names:
         factory, inputs = MODELS[name]
         start = time.perf_counter()
         cv = cross_validate(factory, X_train, y_train, g_train)
-        model = factory().fit(X_train, y_train)
+        model = fit_model(factory, X_train, y_train)
         test = metrics(y_test, model.predict(X_test))
         fitted[name] = model
         rows.append({
@@ -109,8 +138,10 @@ def _write_results(results: pd.DataFrame, n_train: int, n_test: int) -> None:
     header = "| " + " | ".join(table.columns) + " |\n|" + "---|" * len(table.columns) + "\n"
     body = "\n".join("| " + " | ".join(map(str, r)) + " |" for r in table.itertuples(index=False))
     (RESULTS_DIR / "RESULTS.md").write_text(
-        f"# Results\n\nTrain: {n_train} problems, held-out test: {n_test} problems "
-        f"(split by contest). CV: {N_FOLDS}-fold GroupKFold by contest on the train set.\n"
+        f"# Results\n\nTrain: {n_train} problems, held-out test: {n_test} problems from "
+        f"recent contests (id ≥ {RECENT_FROM}, split by contest). CV: {N_FOLDS} folds of the "
+        "recent training contests, older contests always in training. Every model is "
+        f"trained with recency weights (half-life {HALF_LIFE} contest ids).\n"
         "MAE and RMSE are in rating points; `within_200` is the share of predictions, "
         "rounded to 100, that are at most 200 points off. `inputs` lists what a model needs "
         "besides the statement.\n\n" + header + body + "\n"
@@ -121,12 +152,13 @@ def _write_results(results: pd.DataFrame, n_train: int, n_test: int) -> None:
 def _save_scenarios(df: pd.DataFrame, train_df: pd.DataFrame, test_df: pd.DataFrame) -> None:
     """Train the specialist for every combination of known inputs (see scenarios.py) on
     ALL data, with ranges calibrated on out-of-fold errors, and save them together."""
-    X_all, y_all, _ = build_xy(df)
-    X_train, y_train, g_train = build_xy(train_df)
-    X_test, y_test, _ = build_xy(test_df)
+    text, (X_all, y_all, _) = build_xy_scored(df)
+    _, (X_train, y_train, g_train), (X_test, y_test, _) = build_xy_scored(train_df, test_df)
     print("\nserved models, one per combination of known inputs:")
     bundle = {"version": __version__, "trained_at": dt.datetime.now(dt.UTC).isoformat(),
-              "n_train": len(df), "models": {}}
+              "n_train": len(df), "models": {},
+              "context": {"text_features": text,
+                          "latest_contest": float(df["contestId"].max())}}
     for inputs in SCENARIOS:
         entry = select_and_fit(inputs, X_train, y_train, g_train, X_test, y_test, X_all, y_all)
         bundle["models"][scenario_key(inputs)] = entry
@@ -149,8 +181,8 @@ def _write_scenarios(models: dict) -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     (RESULTS_DIR / "SCENARIOS.md").write_text(
         "# Served models\n\nOne specialist per combination of known inputs, chosen by "
-        "cross-validation (grouped by contest) among a statement model, a metadata-only "
-        "model and blends of the two. Test = the held-out contests.\n\n"
+        "cross-validation on recent contests among a statement model, a metadata-only "
+        "model and blends of the two. Test = the held-out recent contests.\n\n"
         + "\n".join(rows) + "\n")
     print(f"wrote {RESULTS_DIR / 'SCENARIOS.md'}")
 

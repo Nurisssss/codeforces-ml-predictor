@@ -5,9 +5,10 @@ Problem pages are behind Cloudflare's bot check, which blocks most cloud servers
 on your own computer. scripts/add_metadata.py needs only the API and works anywhere.
 
 Resumable: problems already in the output file are skipped, and progress is saved every
-``--save-every`` problems, so an interrupted run can simply be started again.
+``--save-every`` problems, so an interrupted run can simply be started again. If many pages
+fail in a row (usually Cloudflare's check), it stops instead of running on for hours.
 
-    python scripts/scrape.py --limit 2000 --out problems.csv
+    python scripts/scrape.py --out problems.csv
 """
 
 from __future__ import annotations
@@ -47,9 +48,12 @@ def fetch_statement(session: requests.Session, contest_id: int, index: str) -> s
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("problems.csv"))
-    parser.add_argument("--limit", type=int, default=2000, help="number of problems to keep")
+    parser.add_argument("--limit", type=int, default=20000,
+                        help="number of problems to keep (default: all rated problems)")
     parser.add_argument("--delay", type=float, default=1.5, help="seconds between page requests")
     parser.add_argument("--save-every", type=int, default=50)
+    parser.add_argument("--max-failures", type=int, default=20,
+                        help="stop after this many failed pages in a row")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -57,25 +61,44 @@ def main() -> None:
     problems = fetch_rated_problems(session)[: args.limit]
     log.info("API returned %d rated problems to process", len(problems))
 
-    done: dict[tuple[int, str], str] = {}
+    old = pd.DataFrame(columns=COLUMNS)
     if args.out.exists():
         old = pd.read_csv(args.out).dropna(subset=["text"])
-        done = {(int(r.contestId), str(r.index)): r.text for r in old.itertuples()}
-        log.info("resuming: %d statements already downloaded", len(done))
+        log.info("resuming: %d statements already downloaded", len(old))
+    done = {(int(r.contestId), str(r.index)): r.text for r in old.itertuples()}
+    for prob in problems:
+        prob["text"] = done.get((prob["contestId"], prob["index"]))
+    # statements in the file that this run will not visit (beyond --limit, or gone from the
+    # API) are kept, so saving never loses work
+    wanted = {(p["contestId"], p["index"]) for p in problems}
+    keep = old[[key not in wanted for key in done]]
 
+    def save() -> None:
+        rows = pd.DataFrame(problems, columns=COLUMNS).dropna(subset=["text"])
+        pd.concat([rows, keep[COLUMNS]], ignore_index=True).to_csv(args.out, index=False)
+
+    failures = 0
     for i, prob in enumerate(problems, 1):
         key = (prob["contestId"], prob["index"])
-        if key in done:
-            prob["text"] = done[key]
+        if prob["text"]:
             continue
         prob["text"] = fetch_statement(session, *key)
+        failures = 0 if prob["text"] else failures + 1
         log.info("[%d/%d] %s%s", i, len(problems), *key)
+        if failures >= args.max_failures:
+            save()
+            log.error("%d pages in a row failed, stopping. Codeforces is probably blocking "
+                      "these requests (Cloudflare check). Progress is saved: wait a while, "
+                      "or try another network, and run the same command again.", failures)
+            sys.exit(1)
         time.sleep(args.delay)
         if i % args.save_every == 0:
-            pd.DataFrame(problems[:i], columns=COLUMNS).to_csv(args.out, index=False)
+            save()
 
-    pd.DataFrame(problems, columns=COLUMNS).to_csv(args.out, index=False)
-    log.info("saved %d problems to %s", len(problems), args.out)
+    save()
+    missing = sum(not p["text"] for p in problems)
+    log.info("saved to %s; %d problems still without a statement (run again to retry them)",
+             args.out, missing)
 
 
 if __name__ == "__main__":

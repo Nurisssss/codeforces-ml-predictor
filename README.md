@@ -8,30 +8,38 @@ honest range around it. It comes with a **website** and a **REST API** (FastAPI,
 ![The website: a problem typed into the form and its predicted rating](docs/screenshot.png)
 
 Given the **round** (Div. 1 … Div. 4) and the **problem letter**, the model is off by
-**~186 rating points** on average on contests it has never seen, and 74% of its predictions
-are within ±200. That is **74% lower error** than always guessing the median. From the
-statement alone, the error is 434.
+**~172 rating points** on average on recent contests it has never seen, and 78% of its
+predictions are within ±200. That is **75% lower error** than always guessing the median.
+From the statement alone, the error is 391.
 
 ## Results
 
-1,959 rated problems from 282 recent contests. The test set is **57 whole contests** held out
-(403 problems). Model selection uses 5-fold cross-validation **grouped by contest** on the
-remaining data. "Inputs" lists what a model needs besides the statement.
+**11,123 rated problems** with statements from 1,982 contests (2010–2026). The app rates
+problems written today, so it is tested on **recent** contests: the test set is **61 whole
+contests** from 2024 on (411 problems), never seen in training. Model selection uses 5-fold
+cross-validation over the other recent contests; older contests are always training data,
+weighted less the older they are. "Inputs" lists what a model needs besides the statement.
 
 | Model | Inputs | CV MAE | Test MAE | Within ±200 |
 |---|---|---:|---:|---:|
-| **Blend: round + letter (70%) and text model (30%)** | letter, division | **168 ± 6** | **186** | **74%** |
-| Round + letter only, gradient boosting | letter, division | 169 ± 6 | 193 | 72% |
-| Text topics + features + round + letter | letter, division | 180 ± 9 | 185 | 73% |
-| Text topics + features + round + letter + tags | letter, division, tags | 180 ± 8 | 181 | 74% |
-| **Text topics + features, gradient boosting** | letter | **302 ± 24** | **299** | 55% |
-| Problem letter only | letter | 362 ± 39 | 346 | 49% |
-| **Text topics + features, gradient boosting** | – | **398 ± 9** | **434** | 43% |
-| TF-IDF + random forest (first version of this repo) | – | 504 ± 10 | 483 | 32% |
-| TF-IDF + ridge | – | 542 ± 10 | 554 | 24% |
-| Always predict the median | – | 689 ± 17 | 705 | 18% |
+| **Blend: round + letter (50%) and the statement model (50%)** | letter, division | **166** | **172** | **78%** |
+| Round + letter + statement features, gradient boosting | letter, division | 170 ± 13 | 166 | 77% |
+| Round + letter only, gradient boosting | letter, division | 177 ± 13 | 173 | 78% |
+| **Statement model** + letter | letter | **287 ± 20** | **279** | 56% |
+| Problem letter only | letter | 378 ± 24 | 307 | 56% |
+| **Statement model**: text score + topics + features + date | – | **383 ± 18** | **391** | 43% |
+| Previous statement model: topics + features | – | 400 ± 19 | 405 | 41% |
+| TF-IDF + random forest (first version of this repo) | – | 498 ± 9 | 483 | 30% |
+| TF-IDF + ridge | – | 506 ± 18 | 502 | 26% |
+| Always predict the median | – | 692 ± 12 | 690 | 18% |
 
-MAE = mean absolute error in rating points. All 16 models: [`results/RESULTS.md`](results/RESULTS.md).
+MAE = mean absolute error in rating points. All 19 models: [`results/RESULTS.md`](results/RESULTS.md).
+
+**The statement model** works in two stages. First, a ridge regression on the words of all
+11k statements guesses the rating (the *text score*; for training problems the guess comes
+from a model that never saw their contest). Then gradient boosting combines that score
+with 100 text topics, the hand-made features below and the contest date. For a problem
+typed into the website, the date is "today".
 
 ### Any combination of inputs
 
@@ -47,14 +55,14 @@ with the lowest CV error, so knowing more never makes a prediction worse.
 
 | Known besides the statement | CV MAE | Test MAE | 80% range coverage (test) |
 |---|---:|---:|---:|
-| nothing | 398 | 434 | 81% |
-| round | 379 | 416 | 85% |
-| tags | 384 | 420 | 83% |
-| round + tags | 356 | 404 | 83% |
-| letter | 302 | 298 | 87% |
-| letter + tags | 296 | 284 | 90% |
-| letter + round | **168** | **186** | 87% |
-| letter + round + tags | 172 | 182 | 88% (served by letter + round, lower CV) |
+| nothing | 383 | 391 | 86% |
+| round | 360 | 365 | 86% |
+| tags | 361 | 366 | 85% |
+| round + tags | 342 | 349 | 85% |
+| letter | 287 | 279 | 87% |
+| letter + tags | 278 | 262 | 85% |
+| letter + round | 166 | 172 | 90% |
+| letter + round + tags | **165** | **172** | 90% |
 
 Details: [`results/SCENARIOS.md`](results/SCENARIOS.md).
 
@@ -68,13 +76,20 @@ Details: [`results/SCENARIOS.md`](results/SCENARIOS.md).
    **2689** in Div. 1, 1943 in Div. 2, 1300 in Div. 3 and **1100** in Div. 4. Adding the
    round to the letter cut the error from 346 to 193. Once both are known, the statement
    adds little: blending in a text model (30% weight) helps only slightly.
-3. **Recent data beats more data.** The round + letter model can be trained on all 11k rated
-   problems, since it needs no statements. Training on everything since 2014 gave MAE 215;
-   only contests since 2024 gave 192. Older rounds had fewer problems and ratings drift,
-   so old data adds noise. See [`results/MORE_DATA.md`](results/MORE_DATA.md).
-4. **Tags help only when the letter is unknown.** Codeforces tags ("dp", "graphs") improved
-   nothing once the round and letter were known (CV 172 vs 168). Without them, they help a
-   little (398 → 384).
+3. **More data helped only after the model changed.** Going from 1,959 to 11,123
+   statements, I first trained the old model on everything: the statement-only error went
+   *up*, from 402 to 415. Ratings drift over the years (a Div. 2 C from 2015 is not one
+   from 2025), so old problems taught outdated levels. Three changes turned the extra data
+   into gains:
+   - the **contest date** as a feature, so the model can learn the drift
+   - **recency weights**: a problem's weight halves every ~1.5 years
+   - the **text score**: a linear model on all the words. It is the one part that keeps
+     improving with more statements; trees on 100 topics did not.
+
+   Compared on the same folds over all 2,102 recent problems, see the table below.
+4. **Tags help most when the round is unknown.** Codeforces tags ("dp", "graphs") barely
+   matter once the round and letter are known (CV 165 vs 166). Without the round, they
+   help: 383 → 361 from the statement alone, 287 → 278 with the letter.
 5. **One model for every case lost to specialists.** I first trained a single model with
    inputs randomly hidden, so it could handle any combination. With the letter and round
    known it scored 311, against 186 for the specialist. The trees spent their splits on
@@ -90,14 +105,35 @@ Details: [`results/SCENARIOS.md`](results/SCENARIOS.md).
    - statement length and number of formulas
 
    Adding 100 latent topics of the text did best (434).
-7. **A pretrained text model did not help.** I embedded every statement with three
-   pretrained sentence models (MiniLM, BGE-small, BGE-base) and added the result to the
-   statement model. Cross-validation moved by at most ±4 points in every case (398 → 398
-   with the statement only, 180 → 180 with round + letter). On its own, the embedding did
-   worse than plain TF-IDF (CV 560 vs 542). These models capture what a problem is
-   *about*, and two graph problems can be rated 1200 and 3000 with nearly the same words.
-   Learning what makes a problem hard needs more rated statements than the 1,959 here.
-   See [`results/EMBEDDINGS.md`](results/EMBEDDINGS.md).
+7. **A pretrained text model did not help, even with 11k statements.** I embedded every
+   statement with pretrained sentence models (MiniLM, BGE-small, BGE-base) and added the
+   result to the statement model. With 1,959 statements, cross-validation moved by at most
+   ±4 points in every case; on its own, the embedding did worse than plain TF-IDF (CV 560
+   vs 542). With all 11k statements, MiniLM again changed nothing (389.5 vs 389.5). These
+   models capture what a problem is *about*, and two graph problems can be rated 1200 and
+   3000 with nearly the same words. See [`results/EMBEDDINGS.md`](results/EMBEDDINGS.md).
+8. **A 400-problem test set cannot tell 10 points apart.** In one run, the new
+   statement-only model and the previous one scored 403 and 405 on the held-out test set,
+   while 5-fold CV said 381 vs 400. To decide, I compared them on the same 5 folds over
+   all 2,102 recent problems, each predicted by models that never saw its contest. That
+   comparison also caught a regression: a first version without the text topics made the
+   letter-only case *worse* (295 → 306). With the topics back, it improved (295 → 284).
+
+### Previous setup vs current
+
+Same 5 folds over all 2,102 recent problems ([`scripts/old_vs_new.py`](scripts/old_vs_new.py)):
+the previous setup trains on 2024+ contests only with statement topics and features; the
+current one trains on all 11k problems with the text score, topics, features and date.
+
+| Known besides the statement | Previous | Current | Change |
+|---|---:|---:|---:|
+| nothing | 402 | **385** | −17 |
+| letter | 295 | **284** | −10 |
+| tags | 388 | **361** | −27 |
+| letter + round | 169 | 168 | −1 |
+
+Once the round and letter are known, the statement adds little, so more statements do not
+move that case.
 
 ## The website
 
@@ -109,7 +145,7 @@ Run the app (see below) and open **http://localhost:8000**. Fill in the problem 
 - **the solution** (optional): the algorithms your intended solution uses, as Codeforces
   tags (`dp`, `graphs`, `binary search`, ...). For a problem you invented yourself, with no
   round and no letter, this is the best hint you can give: it brings the average error
-  from 434 to 420, and with a letter from 298 to 284
+  from 391 to 366, and with a letter from 279 to 262
 
 Constraints can be typed in any common form: `1 ≤ n ≤ 2·10^5`, `n <= 2e5` or
 `$1 \le n \le 2 \cdot 10^5$`. They are normalized to the form of real Codeforces statements
@@ -119,22 +155,22 @@ The result shows:
 - the predicted rating and its rank colour (Pupil, Expert, Master, ...)
 - an **80% range**, drawn on the rank scale
 - the signals the model extracted: largest bound, limits, modulo, multiple tests and more
-- which inputs the chosen model used. When the round and the letter are known, the tags
-  are skipped, because the model without them is more accurate there
+- which inputs the chosen model used. If a model without some input is more accurate, the
+  input is skipped, and the page says so
 
 **How the range is computed.** The model is cross-validated by contest, so every problem
 gets a prediction from a model that never saw its contest. The spread of those errors,
 measured separately for easy, medium and hard predictions, gives the range (split
-conformal prediction). Checked on the 57 held-out contests, the 80% range contained the
-true rating for **87%** of problems with the round + letter model, 87% with the letter
-model and 81% with the text-only one.
+conformal prediction). Checked on the 61 held-out contests, the 80% range contained the
+true rating for **90%** of problems with the round + letter model, 87% with the letter
+model and 86% with the text-only one.
 
 ## Quick start
 
 ```bash
 pip install -r requirements.txt
-python -m cfpredict.train          # all experiments + served models (~10 min)
-python -m cfpredict.train --serve-only   # only the 8 served models (~3 min)
+python -m cfpredict.train          # all experiments + served models (~50 min on 4 cores)
+python -m cfpredict.train --serve-only   # only the 8 served models (~5 min)
 uvicorn app.main:app --reload      # API docs at http://localhost:8000/docs
 ```
 
@@ -165,9 +201,9 @@ curl -X POST localhost:8000/predict -H 'Content-Type: application/json' \
        "index": "C", "division": "div2", "tags": ["dp", "greedy"]}'
 ```
 ```json
-{"rating": 1400, "low": 1100, "high": 1800, "raw": 1430.3,
- "model": "letter+division: blend 30% statement", "used_letter": true, "used_division": true,
- "used_tags": false, "expected_error": 185.9, "coverage": 0.866}
+{"rating": 1300, "low": 1100, "high": 1500, "raw": 1329.3,
+ "model": "letter+division+tags: blend 50% statement", "used_letter": true,
+ "used_division": true, "used_tags": true, "expected_error": 171.7, "coverage": 0.9}
 ```
 
 - `index` and `division` are optional. If you paste the full page text, the letter is read
@@ -190,16 +226,20 @@ python -m cfpredict.data           # dataset summary
 ### Collecting fresh data
 
 ```bash
-python scripts/add_metadata.py            # round + tags for problems.csv, all problems' metadata
-python scripts/more_data_experiment.py    # the "more data" experiment
+python scripts/scrape.py --limit 20000 --out problems.csv   # statements: run on your own computer
+python scripts/add_metadata.py            # metadata of all rated problems (no statements)
+python scripts/old_vs_new.py              # previous setup vs current on all recent problems
+python scripts/more_data_experiment.py    # round + letter model vs amount of old data
 python scripts/embedding_experiment.py    # pretrained embeddings (needs: pip install fastembed)
-python scripts/scrape.py --limit 3000 --out problems.csv   # statements: run on your own computer
 ```
 
 `add_metadata.py` uses only the official Codeforces API, so it works anywhere. The scraper
 also downloads the problem pages. Those are behind Cloudflare's bot check, which blocks most
 cloud servers, so run it on your own machine. It retries with backoff, waits 1.5 s between
-requests and saves its progress, so an interrupted run resumes where it stopped.
+requests and saves its progress, so an interrupted run resumes where it stopped. All 11k
+statements took about 6 hours with `--delay 2`. Saving
+never drops a statement that is already in the file, and after 20 failed pages in a row
+(usually the Cloudflare check) it stops instead of running on for hours.
 
 ## Project structure
 
@@ -207,8 +247,9 @@ requests and saves its progress, so an interrupted run resumes where it stopped.
 cfpredict/
   codeforces.py Codeforces API client; round type from the contest name (Div. 1 ... ICPC)
   text.py       parse a raw statement: header, limits, legend / input / output / examples / note
-  data.py       load and clean the CSV, split by contest
+  data.py       load and clean the CSV; recent-contest test split, folds and recency weights
   features.py   statement → model input; hand-made features (letter, round, constraints, ...)
+  text_features.py  text score (ridge on all words) and 100 topics, computed once per training set
   models.py     all compared models as sklearn pipelines
   train.py      cross-validation, held-out evaluation, results table, saving the best models
   scenarios.py  one specialist per combination of known inputs, and the router logic
@@ -216,8 +257,9 @@ cfpredict/
   predict.py    Predictor: loads the bundle, picks the best model for the known inputs
 app/main.py     FastAPI service
 app/static/     the website (plain HTML, CSS and JavaScript, no build step)
-scripts/        scraper, metadata download, more-data and embedding experiments
-data/           metadata of all ~11k rated problems (no statements)
+scripts/        scraper, metadata download, experiments (old vs new, more data, embeddings)
+problems.csv    11k rated problems with statements, round and tags
+data/           metadata of all rated problems (no statements)
 tests/          pytest: parsing, round detection, features, splitting, ranges, predictor, API
 results/        experiment results (regenerated by cfpredict.train)
 ```
@@ -235,8 +277,9 @@ CI (GitHub Actions) runs the linter and tests, then builds the Docker image and 
 
 ## Limitations
 
-- The data covers 282 recent contests. Ratings of very hard problems (3000+) are rare, so
-  they are predicted worst.
+- Ratings of very hard problems (3000+) are rare, so they are predicted worst.
+- Old contests are rated by the standards of their time. The model corrects for this with
+  the date, but the oldest problems still teach it least.
 - Rounds that fit no category (Kotlin Heroes, April Fools, ...) are grouped as "other",
   where the letter tells little.
 - Codeforces ratings come from how many contestants solved a problem. That depends on the
@@ -257,3 +300,9 @@ CI (GitHub Actions) runs the linter and tests, then builds the Docker image and 
 | 2026-12 | One specialist per combination of known inputs (letter, round, tags) | 186 / 434 |
 | 2026-12 | Solution tags in the website and the API | 186 / 420 |
 | 2026-12 | Tried pretrained sentence embeddings: no gain, not used | 186 / 434 |
+| 2026-12 | 11k statements; text score + topics + date, recency weights; tested on recent contests* | **172 / 391** |
+
+\* New test set: 61 recent contests instead of 57 contests from the 2024–2026 data, so the
+last row is not directly comparable with the ones above. On the same folds, the change
+lowered the error or kept it (letter + round) in every case (see "Previous setup vs
+current").

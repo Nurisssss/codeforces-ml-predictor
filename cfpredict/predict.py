@@ -18,6 +18,7 @@ from .config import MAX_RATING, MIN_RATING, MODEL_PATH
 from .features import MetaFeatures, from_fields, to_frame
 from .interval import apply_interval
 from .scenarios import known_inputs
+from .text_features import with_context
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,9 @@ class Predictor:
         return min(usable, key=lambda key: self.bundle["models"][key]["cv_mae"])
 
     def _predict_frame(self, frame) -> list[Prediction]:
+        context = self.bundle.get("context")
+        if context:   # text features and "today" for the models that use them
+            frame = with_context(frame, context["text_features"], context["latest_contest"])
         keys = [self._model_for(known) for known in known_inputs(frame)]
         results: list[Prediction | None] = [None] * len(frame)
         for key in dict.fromkeys(keys):

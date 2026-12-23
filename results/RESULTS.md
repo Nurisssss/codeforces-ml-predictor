@@ -1,23 +1,26 @@
 # Results
 
-Train: 1556 problems, held-out test: 403 problems (split by contest). CV: 5-fold GroupKFold by contest on the train set.
+Train: 10712 problems, held-out test: 411 problems from recent contests (id â‰¥ 1936, split by contest). CV: 5 folds of the recent training contests, older contests always in training. Every model is trained with recency weights (half-life 300 contest ids).
 MAE and RMSE are in rating points; `within_200` is the share of predictions, rounded to 100, that are at most 200 points off. `inputs` lists what a model needs besides the statement.
 
 | model | inputs | cv_mae | test_mae | test_rmse | test_within_200 |
 |---|---|---|---|---|---|
-| blend+letter+division | letter, division | 169 ± 6 | 187 | 278 | 74% |
-| letter+division | letter, division | 169 ± 6 | 193 | 288 | 72% |
-| letter+division+tags | letter, division, tags | 174 ± 7 | 189 | 286 | 72% |
-| meta_gbm+letter+division | letter, division | 175 ± 11 | 191 | 289 | 71% |
-| text_svd_meta_gbm+letter+division+tags | letter, division, tags | 179 ± 8 | 184 | 275 | 75% |
-| text_svd_meta_gbm+letter+division | letter, division | 181 ± 8 | 186 | 276 | 73% |
-| text_svd_meta_gbm+letter | letter | 305 ± 27 | 307 | 420 | 53% |
-| meta_gbm+letter | letter | 317 ± 16 | 320 | 452 | 53% |
-| text_meta_ridge+letter | letter | 325 ± 23 | 330 | 442 | 50% |
-| letter_only | letter | 362 ± 39 | 346 | 469 | 49% |
-| text_svd_meta_gbm | - | 397 ± 10 | 431 | 577 | 43% |
-| meta_gbm | - | 428 ± 13 | 456 | 606 | 40% |
-| text_meta_ridge | - | 433 ± 12 | 455 | 568 | 31% |
-| tfidf_rf | - | 504 ± 10 | 484 | 600 | 33% |
-| tfidf_ridge | - | 542 ± 10 | 553 | 667 | 24% |
-| median_baseline | - | 689 ± 17 | 705 | 825 | 18% |
+| meta_gbm+letter+division | letter, division | 170 Â± 13 | 166 | 247 | 77% |
+| stacked_gbm+letter+division | letter, division | 170 Â± 10 | 178 | 254 | 74% |
+| letter+division+date | letter, division | 172 Â± 13 | 176 | 266 | 77% |
+| text_svd_meta_gbm+letter+division+tags | letter, division, tags | 173 Â± 10 | 168 | 244 | 76% |
+| letter+division+tags | letter, division, tags | 174 Â± 13 | 174 | 253 | 78% |
+| text_svd_meta_gbm+letter+division | letter, division | 175 Â± 10 | 170 | 246 | 75% |
+| letter+division | letter, division | 177 Â± 13 | 173 | 258 | 78% |
+| stacked_gbm+letter | letter | 287 Â± 20 | 279 | 375 | 56% |
+| text_svd_meta_gbm+letter | letter | 300 Â± 20 | 272 | 372 | 58% |
+| meta_gbm+letter | letter | 315 Â± 28 | 306 | 410 | 51% |
+| text_meta_ridge+letter | letter | 321 Â± 26 | 320 | 411 | 47% |
+| letter_only | letter | 378 Â± 24 | 307 | 414 | 56% |
+| stacked_gbm | - | 383 Â± 18 | 391 | 517 | 43% |
+| text_svd_meta_gbm | - | 400 Â± 19 | 405 | 531 | 41% |
+| text_meta_ridge | - | 422 Â± 23 | 441 | 554 | 34% |
+| meta_gbm | - | 423 Â± 18 | 447 | 588 | 37% |
+| tfidf_rf | - | 498 Â± 9 | 483 | 602 | 30% |
+| tfidf_ridge | - | 506 Â± 18 | 502 | 609 | 26% |
+| median_baseline | - | 692 Â± 12 | 690 | 807 | 18% |
